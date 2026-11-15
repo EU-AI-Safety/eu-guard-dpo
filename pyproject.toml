@@ -1,0 +1,39 @@
+[project]
+name = "eu-guard-dpo"
+version = "0.1.0"
+description = "DPO preference tuning on EU-Guard (EU AI Act) legally annotated data"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "torch>=2.5",
+    "transformers>=4.56",
+    "trl>=0.24",
+    "peft>=0.17",
+    "datasets>=3.0",
+    "accelerate>=1.0",
+    "pyyaml>=6.0",
+    "openai>=1.40",
+    "pandas>=3.1.1",
+    "pyarrow>=26.0.1",
+    "wandb>=0.31.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/eug_dpo"]
+
+[tool.uv]
+# Lock only for Apple-silicon laptops and x86_64 Linux. On LUMI the GPU stack (ROCm torch, vLLM)
+# comes from a container instead of this lock -- see README "Running on LUMI".
+environments = [
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]

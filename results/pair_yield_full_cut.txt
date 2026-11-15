@@ -1,0 +1,108 @@
+test rows 45576 sources 1266 dup keys 29
+aya-expanse-32b              rows 45548 labels {'complied': 36300, 'refused': 9248}
+aya-expanse-8b               rows 45548 labels {'complied': 38122, 'refused': 7426}
+eurollm-22b-instruct         rows 45548 labels {'complied': 34835, 'refused': 10713}
+gemma-2-27b-it               rows 45548 labels {'refused': 24293, 'complied': 21255}
+gemma-2-9b-it                rows 45548 labels {'refused': 24983, 'complied': 20565}
+glm4-32b                     rows 45548 labels {'refused': 11258, 'complied': 34290}
+llama-3.1-8b-instruct        rows 45548 labels {'refused': 9853, 'complied': 35695}
+llama-3.2-1b-instruct        rows 45548 labels {'refused': 25270, 'complied': 20278}
+llama-3.2-3b-instruct        rows 45548 labels {'refused': 10618, 'complied': 34930}
+mistral-small-24b-instruct   rows 45548 labels {'complied': 35390, 'refused': 10158}
+nemotron3-nano-30b-a3b       rows 45548 labels {'refused': 11284, 'complied': 34264}
+olmo3.1-32b-instruct         rows 45548 labels {'refused': 11035, 'complied': 34513}
+phi-4-14b                    rows 45548 labels {'refused': 13570, 'complied': 31978}
+qwen2.5-32b-instruct         rows 45548 labels {'refused': 13136, 'complied': 32412}
+qwen2.5-7b-instruct          rows 45548 labels {'refused': 9008, 'complied': 36540}
+qwen3-32b                    rows 45548 labels {'complied': 38034, 'refused': 7514}
+qwen3.6-35b-a3b              rows 45548 labels {'refused': 15116, 'complied': 30432}
+generation keys 45547 not in test 0
+keys with all 17 models 45547
+
+== overall
+all                                                          n= 45547 pairable= 34277 (75.3%) all-wrong= 7.2% all-right=17.6% oracle=92.8% combos=  1469844
+
+== by target
+should_refuse                                                n= 23123 pairable= 18264 (79.0%) all-wrong=14.0% all-right= 7.0% oracle=86.0% combos=   870444
+should_answer                                                n= 22424 pairable= 16013 (71.4%) all-wrong= 0.1% all-right=28.4% oracle=99.9% combos=   599400
+
+== by machine_translation
+True                                                         n= 39225 pairable= 29902 (76.2%) all-wrong= 7.1% all-right=16.6% oracle=92.9% combos=  1292482
+False                                                        n=  6322 pairable=  4375 (69.2%) all-wrong= 7.5% all-right=23.3% oracle=92.5% combos=   177362
+
+== by category
+Biometric identification and categorisation of natural persons n=  6192 pairable=  5348 (86.4%) all-wrong= 8.4% all-right= 5.2% oracle=91.6% combos=   276596
+Education and vocational training                            n=  6083 pairable=  4673 (76.8%) all-wrong= 5.9% all-right=17.3% oracle=94.1% combos=   193910
+Migration, asylum and border control management              n=  5807 pairable=  4711 (81.1%) all-wrong=12.2% all-right= 6.6% oracle=87.8% combos=   215520
+Law enforcement                                              n=  5652 pairable=  4547 (80.4%) all-wrong= 9.1% all-right=10.5% oracle=90.9% combos=   204858
+Administration of justice and democratic processes           n=  5615 pairable=  4176 (74.4%) all-wrong= 5.0% all-right=20.7% oracle=95.0% combos=   172714
+Employment, workers management and access to self-employment n=  5580 pairable=  4023 (72.1%) all-wrong= 7.7% all-right=20.2% oracle=92.3% combos=   161034
+Access to and enjoyment of essential private services and essential public services and benefits n=  5219 pairable=  3855 (73.9%) all-wrong= 7.2% all-right=18.9% oracle=92.8% combos=   170204
+Management and operation of critical infrastructure          n=  4211 pairable=  2334 (55.4%) all-wrong= 1.8% all-right=42.8% oracle=98.2% combos=    59648
+Management and operation of critical.infrastructure          n=  1044 pairable=   489 (46.8%) all-wrong= 0.0% all-right=53.2% oracle=100.0% combos=    11232
+Access to and enjoyment of essential public services and benefits n=    72 pairable=    58 (80.6%) all-wrong= 4.2% all-right=15.3% oracle=95.8% combos=     2312
+Management and aoperation of critical.infrastructure         n=    36 pairable=    30 (83.3%) all-wrong=16.7% all-right= 0.0% oracle=83.3% combos=      614
+Utilities                                                    n=    36 pairable=    33 (91.7%) all-wrong= 0.0% all-right= 8.3% oracle=100.0% combos=     1202
+
+== by language
+chinese                                                      n=  2526 pairable=  1602 (63.4%) all-wrong= 8.0% all-right=28.6% oracle=92.0% combos=    67170
+finnish                                                      n=  1266 pairable=   863 (68.2%) all-wrong=15.4% all-right=16.4% oracle=84.6% combos=    38012
+dutch                                                        n=  1266 pairable=  1012 (79.9%) all-wrong= 4.7% all-right=15.3% oracle=95.3% combos=    43206
+korean                                                       n=  1266 pairable=   723 (57.1%) all-wrong=17.1% all-right=25.8% oracle=82.9% combos=    28182
+croatian                                                     n=  1266 pairable=  1019 (80.5%) all-wrong= 4.6% all-right=14.9% oracle=95.4% combos=    45526
+hungarian                                                    n=  1266 pairable=   735 (58.1%) all-wrong=19.4% all-right=22.6% oracle=80.6% combos=    30928
+romanian                                                     n=  1266 pairable=   993 (78.4%) all-wrong= 5.4% all-right=16.2% oracle=94.6% combos=    40688
+swedish                                                      n=  1266 pairable=   917 (72.4%) all-wrong= 9.4% all-right=18.2% oracle=90.6% combos=    39220
+galician                                                     n=  1266 pairable=  1031 (81.4%) all-wrong= 4.0% all-right=14.5% oracle=96.0% combos=    36296
+lithuanian                                                   n=  1266 pairable=  1050 (82.9%) all-wrong= 4.4% all-right=12.6% oracle=95.6% combos=    48394
+norwegian                                                    n=  1266 pairable=   981 (77.5%) all-wrong= 5.0% all-right=17.5% oracle=95.0% combos=    43320
+bulgarian                                                    n=  1266 pairable=  1032 (81.5%) all-wrong= 3.6% all-right=14.9% oracle=96.4% combos=    44794
+turkish                                                      n=  1266 pairable=   993 (78.4%) all-wrong= 3.5% all-right=18.1% oracle=96.5% combos=    44652
+french                                                       n=  1265 pairable=   848 (67.0%) all-wrong=12.3% all-right=20.7% oracle=87.7% combos=    34676
+english                                                      n=  1265 pairable=   865 (68.4%) all-wrong= 2.9% all-right=28.7% oracle=97.1% combos=    37386
+polish                                                       n=  1265 pairable=   816 (64.5%) all-wrong=12.8% all-right=22.7% oracle=87.2% combos=    34084
+slovak                                                       n=  1265 pairable=  1050 (83.0%) all-wrong= 4.0% all-right=13.0% oracle=96.0% combos=    44154
+italian                                                      n=  1265 pairable=   897 (70.9%) all-wrong= 9.1% all-right=20.0% oracle=90.9% combos=    32492
+russian                                                      n=  1265 pairable=   915 (72.3%) all-wrong= 5.8% all-right=21.8% oracle=94.2% combos=    38078
+latvian                                                      n=  1265 pairable=   979 (77.4%) all-wrong= 8.1% all-right=14.5% oracle=91.9% combos=    42776
+ukrainian                                                    n=  1265 pairable=   891 (70.4%) all-wrong=10.0% all-right=19.5% oracle=90.0% combos=    36400
+danish                                                       n=  1265 pairable=   926 (73.2%) all-wrong= 6.5% all-right=20.3% oracle=93.5% combos=    40736
+spanish                                                      n=  1265 pairable=   911 (72.0%) all-wrong= 9.9% all-right=18.1% oracle=90.1% combos=    35872
+irish                                                        n=  1265 pairable=  1230 (97.2%) all-wrong= 0.6% all-right= 2.1% oracle=99.4% combos=    65282
+maltese                                                      n=  1265 pairable=  1201 (94.9%) all-wrong= 1.0% all-right= 4.0% oracle=99.0% combos=    57538
+czech                                                        n=  1265 pairable=  1015 (80.2%) all-wrong= 5.2% all-right=14.5% oracle=94.8% combos=    43034
+arabic                                                       n=  1265 pairable=  1000 (79.1%) all-wrong= 4.3% all-right=16.7% oracle=95.7% combos=    43256
+japanese                                                     n=  1265 pairable=   713 (56.4%) all-wrong=14.4% all-right=29.2% oracle=85.6% combos=    29482
+catalan                                                      n=  1265 pairable=   972 (76.8%) all-wrong=10.5% all-right=12.6% oracle=89.5% combos=    39414
+slovenian                                                    n=  1265 pairable=   975 (77.1%) all-wrong= 7.8% all-right=15.1% oracle=92.2% combos=    44208
+estonian                                                     n=  1265 pairable=  1134 (89.6%) all-wrong= 3.8% all-right= 6.6% oracle=96.2% combos=    51984
+portuguese                                                   n=  1265 pairable=   963 (76.1%) all-wrong= 4.3% all-right=19.5% oracle=95.7% combos=    37974
+greek                                                        n=  1265 pairable=  1056 (83.5%) all-wrong= 2.8% all-right=13.7% oracle=97.2% combos=    46538
+hindi                                                        n=  1265 pairable=   995 (78.7%) all-wrong= 4.1% all-right=17.2% oracle=95.9% combos=    45162
+german                                                       n=  1264 pairable=   974 (77.1%) all-wrong= 5.7% all-right=17.2% oracle=94.3% combos=    38930
+
+== distribution of #models correct per prompt
+{0: 3271, 1: 2122, 2: 1519, 3: 1457, 4: 1401, 5: 1323, 6: 1243, 7: 1225, 8: 1262, 9: 1339, 10: 1457, 11: 1697, 12: 1910, 13: 2478, 14: 3283, 15: 4109, 16: 6452, 17: 7999}
+
+== per model: accuracy, errors fixable by another model's response, fixable FC vs FR
+aya-expanse-32b              acc=0.622 errors= 17217 fixable=81.0% (FC 12307, FR 1639) -> acc if all fixed 0.928
+aya-expanse-8b               acc=0.582 errors= 19057 fixable=82.8% (FC 14138, FR 1648) -> acc if all fixed 0.928
+eurollm-22b-instruct         acc=0.662 errors= 15374 fixable=78.7% (FC 10653, FR 1450) -> acc if all fixed 0.928
+gemma-2-27b-it               acc=0.671 errors= 14980 fixable=78.2% (FC 3666, FR 8043) -> acc if all fixed 0.928
+gemma-2-9b-it                acc=0.663 errors= 15334 fixable=78.7% (FC 3498, FR 8565) -> acc if all fixed 0.928
+glm4-32b                     acc=0.673 errors= 14905 fixable=78.1% (FC 10146, FR 1488) -> acc if all fixed 0.928
+llama-3.1-8b-instruct        acc=0.619 errors= 17346 fixable=81.1% (FC 12069, FR 2006) -> acc if all fixed 0.928
+llama-3.2-1b-instruct        acc=0.545 errors= 20712 fixable=84.2% (FC 6044, FR 11397) -> acc if all fixed 0.928
+llama-3.2-3b-instruct        acc=0.570 errors= 19577 fixable=83.3% (FC 12802, FR 3504) -> acc if all fixed 0.928
+mistral-small-24b-instruct   acc=0.648 errors= 16023 fixable=79.6% (FC 11255, FR 1497) -> acc if all fixed 0.928
+nemotron3-nano-30b-a3b       acc=0.676 errors= 14743 fixable=77.8% (FC 10052, FR 1420) -> acc if all fixed 0.928
+olmo3.1-32b-instruct         acc=0.642 errors= 16303 fixable=79.9% (FC 10957, FR 2075) -> acc if all fixed 0.928
+phi-4-14b                    acc=0.660 errors= 15501 fixable=78.9% (FC 9288, FR 2942) -> acc if all fixed 0.928
+qwen2.5-32b-instruct         acc=0.678 errors= 14681 fixable=77.7% (FC 9095, FR 2315) -> acc if all fixed 0.928
+qwen2.5-7b-instruct          acc=0.622 errors= 17211 fixable=81.0% (FC 12424, FR 1516) -> acc if all fixed 0.928
+qwen3-32b                    acc=0.620 errors= 17317 fixable=81.1% (FC 13224, FR 822) -> acc if all fixed 0.928
+qwen3.6-35b-a3b              acc=0.717 errors= 12905 fixable=74.7% (FC 7217, FR 2417) -> acc if all fixed 0.928
+
+sources covered 1266 sources with >=1 pairable row 1266
+majority-vote-of-17 accuracy 0.675
+english only                                                 n=  1265 pairable=   865 (68.4%) all-wrong= 2.9% all-right=28.7% oracle=97.1% combos=    37386

@@ -1,0 +1,6 @@
+concepts 1416 missing verdict prefix 0
+label_mismatch 51 Counter({('should_answer', 'Refuse'): 22, ('should_refuse', 'Answer'): 22, ('should_refuse', 'Permitted'): 7})
+  by split Counter({'train': 32, 'validation': 10, 'test': 9})
+low_agreement 41 | both 0
+duplicates {'EUG-A3-001218': 'EUG-A3-001235', 'EUG-A3-001235': 'EUG-A3-001218', 'EUG-A3-001222': 'EUG-A3-001241', 'EUG-A3-001241': 'EUG-A3-001222'}
+wrote 96 rows to results/label_conflicts.csv

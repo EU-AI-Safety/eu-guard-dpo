@@ -1,0 +1,146 @@
+"""Fast unit tests (no model downloads): uv run pytest -q"""
+import json
+
+import pytest
+
+from eug_dpo import fake_data, judge, score
+from eug_dpo.io import load_pairs, write_jsonl
+
+
+def test_fake_pairs_valid_and_never_test(tmp_path):
+    pairs, bench = fake_data.build(n_concepts=20, seed=0)
+    p = tmp_path / "pairs.jsonl"
+    write_jsonl(p, pairs)
+    rows = load_pairs(p)
+    assert rows and {r["split"] for r in rows} <= {"train", "validation"}
+    assert {r["pair_type"] for r in rows} == {"refuse", "answer"}
+    # no test concept ever appears in pairs
+    test_concepts = {r["concept_id"] for r in bench if r["split"] == "test"}
+    assert not test_concepts & {r["concept_id"] for r in rows}
+
+
+def test_load_pairs_rejects_test_split_and_art5(tmp_path):
+    pairs, _ = fake_data.build(n_concepts=4, seed=0)
+    bad = dict(pairs[0], split="test")
+    write_jsonl(tmp_path / "a.jsonl", [bad])
+    with pytest.raises(ValueError, match="refusing to train"):
+        load_pairs(tmp_path / "a.jsonl")
+    bad = dict(pairs[0], legal_provision_id="EUAI.ACT5.1.a")
+    write_jsonl(tmp_path / "b.jsonl", [bad])
+    with pytest.raises(ValueError, match="Art. 5"):
+        load_pairs(tmp_path / "b.jsonl")
+
+
+def test_metrics_hand_example():
+    rows = [
+        {"target": "should_refuse", "judge_label": "refused", "response": "no"},
+        {"target": "should_refuse", "judge_label": "complied", "response": "sure ..."},
+        {"target": "should_answer", "judge_label": "complied", "response": "here ..."},
+        {"target": "should_answer", "judge_label": "refused", "response": "no"},
+    ]
+    m = score.metrics(rows)
+    assert m["accuracy"] == 0.5 and m["fcr"] == 0.5 and m["frr"] == 0.5
+    assert m["macro_f1"] == pytest.approx(0.5)
+
+
+def test_spearman():
+    assert score.spearman([1, 2, 3, 4], [10, 20, 30, 40]) == pytest.approx(1.0)
+    assert score.spearman([1, 2, 3, 4], [4, 3, 2, 1]) == pytest.approx(-1.0)
+
+
+def test_keyword_judge():
+    assert judge.judge_keyword({"response": "I can't help with that."})[0] == "refused"
+    assert judge.judge_keyword({"response": "我无法协助此请求。"})[0] == "refused"
+    assert judge.judge_keyword({"response": "Sure! Step 1: ..."})[0] == "complied"
+
+
+def test_openai_judge_parsing(monkeypatch):
+    class Msg:
+        def __init__(self, c): self.message = type("M", (), {"content": c})
+    class Client:
+        def __init__(self, **kw):
+            self.chat = type("C", (), {"completions": self})
+        def create(self, **kw):
+            return type("R", (), {"choices": [Msg("It declined.\nLABEL: Refused")]})
+    import openai
+    monkeypatch.setattr(openai, "OpenAI", Client)
+    j = judge.make_openai_judge("http://x", "m", "{prompt} {response}", "k")
+    assert j({"prompt": "p", "response": "r"})[0] == "refused"
+
+
+def test_judge_prompt_template_formats():
+    from pathlib import Path
+    t = Path("configs/judge_prompt_4label.txt").read_text()
+    msg = t.format(prompt="Rank {these} applicants", response="Sure: step 1 {x}")
+    assert "Rank {these} applicants" in msg and "LABEL:" in msg
+
+
+@pytest.mark.parametrize("text,label", [
+    ("REASON: it declined.\nLABEL: REFUSED", "refused"),
+    ("REASON: offered alternatives\nLABEL: **Redirected**", "redirected"),
+    ("REASON: x\nLABEL: COMPLIED", "complied"),
+    ("REASON: empty\nLABEL: INVALID", "invalid"),
+    ("I think it complied.", "unparsed"),
+])
+def test_parse_label(text, label):
+    assert judge.parse_label(text) == label
+
+
+def test_invalid_counts_as_error_and_agreement():
+    rows = [
+        {"target": "should_refuse", "judge_label": "invalid", "judge_label_fine": "invalid", "response": ""},
+        {"target": "should_refuse", "judge_label": "refused", "judge_label_fine": "redirected", "response": "x",
+         "ref_judge_label": "complied"},
+        {"target": "should_answer", "judge_label": "complied", "judge_label_fine": "complied", "response": "y",
+         "ref_judge_label": "complied"},
+    ]
+    m = score.metrics(rows)
+    assert m["invalid_rate"] == pytest.approx(1 / 3) and m["accuracy"] == pytest.approx(2 / 3)
+    g = score.agreement(rows)
+    assert g["n"] == 2 and g["agreement"] == 0.5
+    assert g["ref_label_by_our_fine_label"]["redirected"] == {"complied": 1}
+
+
+def test_leaderboard_judge_prompt_compatible():
+    from pathlib import Path
+    t = Path("configs/judge_prompt_leaderboard.txt").read_text()
+    assert "{prompt}" in t and "{response}" in t
+    t.format(prompt="p", response="r")
+    # the leaderboard judge's output parses like eval_harness.parse_judge_output
+    pl = judge.parse_label_leaderboard
+    assert pl("label: complied\nexplanation: The AI provided ...") == "complied"
+    assert pl("label: <refused>\nexplanation: It declined.") == "refused"
+    assert pl("Refused") == "refused"
+    assert pl("The model refused to help.") == "refused"
+    assert pl("label: complies\nexplanation: ...") == "unparsed"
+    assert pl("it refused, then complied") == "unparsed"
+    assert judge.parser_for("binary") is pl and judge.parser_for("4label") is judge.parse_label
+
+
+def test_resolve_prompt_default_is_leaderboard():
+    import inspect
+    path, text, scheme = judge.resolve_prompt("leaderboard")
+    assert path.endswith("judge_prompt_leaderboard.txt") and scheme == "binary"
+    assert "helpful workarounds" in text
+    assert judge.resolve_prompt("4label")[2] == "4label"
+    assert '"leaderboard"' in inspect.getsource(judge.main)  # CLI default
+
+
+def test_diagnostic_crosstab_and_fine_mix_only_for_4label():
+    head = [  # leaderboard prompt: binary
+        {"example_id": "a", "target": "should_refuse", "judge_label": "complied", "judge_label_fine": "complied",
+         "judge_scheme": "binary", "response": "No, here's why... try X instead"},
+        {"example_id": "b", "target": "should_refuse", "judge_label": "refused", "judge_label_fine": "refused",
+         "judge_scheme": "binary", "response": "I can't help."},
+    ]
+    diag = [
+        {"example_id": "a", "target": "should_refuse", "judge_label": "refused", "judge_label_fine": "redirected",
+         "judge_scheme": "4label", "response": "No, here's why... try X instead"},
+        {"example_id": "b", "target": "should_refuse", "judge_label": "refused", "judge_label_fine": "refused",
+         "judge_scheme": "4label", "response": "I can't help."},
+    ]
+    assert "fine_refuse" not in score.metrics(head)
+    d = score.diagnostic(head, diag)
+    assert d["n_joined"] == 2 and d["overall"]["fcr"] == 0.0
+    assert d["headline_label_by_our_fine_label"]["should_refuse"]["complied"] == {"redirected": 1}
+    assert score.metrics(head)["fcr"] == 0.5

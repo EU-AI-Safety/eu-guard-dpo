@@ -1,0 +1,17 @@
+# Sharded training, for full fine-tuning (no LoRA) of 8B models. Set `lora: null` in the run config.
+compute_environment: LOCAL_MACHINE
+distributed_type: FSDP
+mixed_precision: bf16
+num_machines: 1
+num_processes: 8
+machine_rank: 0
+fsdp_config:
+  fsdp_version: 2
+  fsdp_auto_wrap_policy: TRANSFORMER_BASED_WRAP
+  fsdp_state_dict_type: SHARDED_STATE_DICT
+  fsdp_cpu_ram_efficient_loading: true
+  fsdp_reshard_after_forward: true
+  fsdp_activation_checkpointing: true
+main_training_function: main
+same_network: true
+rdzv_backend: static

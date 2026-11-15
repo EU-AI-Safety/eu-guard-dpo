@@ -1,0 +1,51 @@
+# Local smoke test: tiny model, fake data, runs on a laptop (Apple MPS or CPU) in a few minutes.
+# Purpose is to exercise the code path, NOT to produce a useful model.
+#   uv run python -m eug_dpo.train --config configs/local_smoke.yaml
+
+model:
+  name_or_path: Qwen/Qwen2.5-0.5B-Instruct
+  dtype: float32              # MPS/CPU: keep fp32; use bfloat16 on GPUs
+  attn_implementation: sdpa
+
+data:
+  train: data/fake/pairs/train.jsonl
+  validation: data/fake/pairs/validation.jsonl
+  max_train_samples: null
+  max_eval_samples: null
+  languages: null             # e.g. [en, de] to restrict
+
+lora:                         # set to null for full fine-tuning
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules: all-linear
+
+logging:                      # extra training-time logging (src/eug_dpo/tracking.py)
+  eval_by_pair_type: true     # eval_refuse_* / eval_answer_* + pair-weighted eval_* (same total eval cost)
+  sample_generations: 4      # fixed val prompts generated at every eval -> samples.jsonl (+ W&B table)
+  sample_max_new_tokens: 96
+  wandb_project: eu-guard-dpo # used when dpo.report_to: wandb (env WANDB_PROJECT overrides)
+  wandb_entity: null
+
+merge_adapter: true           # also write <output_dir>/merged for evaluation
+
+dpo:                          # passed verbatim to trl.DPOConfig
+  output_dir: runs/local_smoke
+  loss_type: [sigmoid]        # plain DPO (main runs); ablations: sigmoid_norm, ipo, ... ld_alpha
+  beta: 0.1
+  max_length: 512             # prompt+completion tokens; truncation keeps the start
+  learning_rate: 5.0e-5
+  num_train_epochs: 1
+  max_steps: 20
+  per_device_train_batch_size: 2
+  per_device_eval_batch_size: 2
+  gradient_accumulation_steps: 2
+  gradient_checkpointing: false
+  lr_scheduler_type: cosine
+  warmup_steps: 0.1           # float in [0,1) = ratio of total steps (transformers v5)
+  logging_steps: 2
+  eval_strategy: steps
+  eval_steps: 10
+  save_strategy: "no"
+  report_to: none
+  seed: 42

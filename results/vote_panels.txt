@@ -1,0 +1,28 @@
+drop A1: agreement_count reproduced for 1221/1416
+drop A2: agreement_count reproduced for 1061/1416
+drop A3: agreement_count reproduced for 1243/1416
+drop A4: agreement_count reproduced for 1239/1416
+drop A5: agreement_count reproduced for 1243/1416
+drop A6: agreement_count reproduced for 1415/1416
+v1 target == raw majority_vote: 1416
+voted_count == agree-with-majority among all but A1: 1112
+voted_count == agree-with-majority among all but A2: 1416
+voted_count == agree-with-majority among all but A3: 1102
+voted_count == agree-with-majority among all but A4: 1122
+voted_count == agree-with-majority among all but A5: 1130
+voted_count == agree-with-majority among all but A6: 1060
+6-way ties: 51
+  tie broken toward gpt4_behavior: 45 [('should_answer', 31), ('should_refuse', 20)]
+  tie broken toward A1: 26
+  tie broken toward A2: 0
+  tie broken toward A3: 35
+  tie broken toward A4: 29
+  tie broken toward A5: 22
+  tie broken toward A6: 41
+  tie result: Counter({'should_answer': 33, 'should_refuse': 18})
+
+raw majority_vote == majority of all-but-A2: 1416
+v1 target == majority of A1..A5: 1375
+disagree: 41 == low_agreement: 41 split Counter({'train': 24, 'test': 9, 'validation': 8})
+  of these, A2 vs A6 vote: Counter({(False, True): 41})
+unreproduced: EUG-A3-000013 3 ['answer', 'answer', 'answer', 'refuse', 'answer', 'refuse'] should_answer

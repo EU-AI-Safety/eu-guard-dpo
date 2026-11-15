@@ -1,0 +1,11 @@
+# Data parallel (each GPU holds a full bf16 8B copy: ~16 GB + LoRA + activations; fits a 64 GB MI250X GCD).
+# num_processes / num_machines / machine_rank / main_process_ip are overridden by slurm/train_lumi.sbatch.
+compute_environment: LOCAL_MACHINE
+distributed_type: MULTI_GPU
+mixed_precision: bf16
+num_machines: 1
+num_processes: 8
+machine_rank: 0
+main_training_function: main
+same_network: true
+rdzv_backend: static

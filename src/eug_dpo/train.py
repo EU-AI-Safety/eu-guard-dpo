@@ -1,0 +1,196 @@
+"""Train a policy with plain DPO (TRL `DPOTrainer`, sigmoid loss) from a YAML config.
+
+Usage:
+    uv run python -m eug_dpo.train --config configs/local_smoke.yaml
+    # override any `dpo:` field from the CLI, e.g.
+    uv run python -m eug_dpo.train --config configs/local_smoke.yaml --set dpo.beta=0.05 dpo.max_steps=5
+    # multi-GPU: accelerate launch -m eug_dpo.train --config configs/lumi_aya8b.yaml
+
+Config sections (see configs/*.yaml):
+  model : name_or_path, dtype, attn_implementation
+  data  : train / validation pair files (scripts/build_dpo_pairs.py output), optional
+          max_train_samples / max_eval_samples / languages filter
+  lora  : peft.LoraConfig kwargs, or null for full fine-tuning
+  dpo   : trl.DPOConfig kwargs (any transformers.TrainingArguments field works too)
+  merge_adapter : also save a merged full model to <output_dir>/merged (needed for vLLM eval)
+  logging : per-pair-type eval, sample generations, W&B project (see eug_dpo/tracking.py)
+
+Metric tracking: set `dpo.report_to: wandb` (or `--set dpo.report_to=wandb`). Without internet on
+compute nodes use WANDB_MODE=offline and `wandb sync <output_dir>/wandb/offline-run-*` afterwards.
+
+With LoRA, the reference model is the base model with the adapter disabled (no second copy).
+Outputs in <output_dir>: adapter/model weights, run_info.json (config, data hashes, pair stats),
+trainer_state.json (every logged step in `log_history`), samples.jsonl (generations at each eval).
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import hashlib
+import json
+import os
+import statistics
+from pathlib import Path
+
+import yaml
+
+from .io import load_pairs
+
+KEEP_COLS = ("prompt", "chosen", "rejected")
+
+
+def parse_value(v: str):
+    try:
+        return yaml.safe_load(v)
+    except yaml.YAMLError:
+        return v
+
+
+def load_config(path: str, overrides: list[str]) -> dict:
+    cfg = yaml.safe_load(Path(path).read_text())
+    for ov in overrides:
+        key, _, val = ov.partition("=")
+        node = cfg
+        *parents, leaf = key.split(".")
+        for p in parents:
+            node = node.setdefault(p, {})
+        node[leaf] = parse_value(val)
+    return cfg
+
+
+def sha256(path: str) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def select(rows: list[dict], languages, max_n, seed: int) -> list[dict]:
+    if languages:
+        rows = [r for r in rows if r["language"] in set(languages)]
+    if max_n is not None and len(rows) > max_n:
+        import random
+        rows = random.Random(seed).sample(rows, max_n)
+    return rows
+
+
+def pair_stats(rows: list[dict]) -> dict:
+    by_type = collections.Counter(r["pair_type"] for r in rows)
+    by_lang = collections.Counter(r["language"] for r in rows)
+    length = {}
+    for pt in sorted(by_type):
+        sub = [r for r in rows if r["pair_type"] == pt]
+        cl = [len(r["chosen"][-1]["content"]) for r in sub]
+        rl = [len(r["rejected"][-1]["content"]) for r in sub]
+        length[pt] = {
+            "median_chosen_chars": statistics.median(cl),
+            "median_rejected_chars": statistics.median(rl),
+            "frac_chosen_longer": sum(c > r for c, r in zip(cl, rl)) / len(sub),
+        }
+    return {"n": len(rows), "by_pair_type": dict(by_type), "by_language": dict(sorted(by_lang.items())),
+            "length": length}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE",
+                    help="override config values, e.g. dpo.beta=0.05 lora.r=32")
+    a = ap.parse_args()
+    cfg = load_config(a.config, a.set)
+
+    # heavy imports after arg parsing so --help is fast
+    from datasets import Dataset
+    from peft import LoraConfig
+    from trl import DPOConfig
+
+    from .tracking import EUGDPOTrainer, RunInfoCallback, SampleGenerationsCallback
+
+    mcfg, dcfg, dpo_kwargs = cfg["model"], cfg["data"], dict(cfg["dpo"])
+    lcfg = cfg.get("logging") or {}
+    if lcfg.get("wandb_project"):
+        os.environ.setdefault("WANDB_PROJECT", lcfg["wandb_project"])
+    if lcfg.get("wandb_entity"):
+        os.environ.setdefault("WANDB_ENTITY", lcfg["wandb_entity"])
+    dpo_kwargs.setdefault("run_name", Path(dpo_kwargs["output_dir"]).name)
+    os.environ.setdefault("WANDB_DIR", dpo_kwargs["output_dir"])   # keep offline runs next to the model
+    seed = dpo_kwargs.get("seed", 42)
+
+    train_rows = select(load_pairs(dcfg["train"]), dcfg.get("languages"), dcfg.get("max_train_samples"), seed)
+    eval_rows = None
+    if dcfg.get("validation"):
+        eval_rows = select(load_pairs(dcfg["validation"]), dcfg.get("languages"),
+                           dcfg.get("max_eval_samples"), seed)
+    if {r["split"] for r in train_rows} != {"train"}:
+        raise ValueError("training file contains non-train splits: "
+                         f"{sorted({r['split'] for r in train_rows})}")
+
+    def to_ds(rows):
+        return Dataset.from_list([{k: r[k] for k in KEEP_COLS} for r in rows])
+
+    model_init_kwargs = {k: v for k, v in mcfg.items() if k != "name_or_path" and v is not None}
+    dpo_kwargs.setdefault("model_init_kwargs", model_init_kwargs)
+    if eval_rows is None:
+        dpo_kwargs["eval_strategy"] = "no"
+    args = DPOConfig(**dpo_kwargs)
+
+    peft_config = LoraConfig(task_type="CAUSAL_LM", **cfg["lora"]) if cfg.get("lora") else None
+
+    out = Path(args.output_dir)
+    info = {
+        "config": cfg,
+        "data": {
+            "train_file": dcfg["train"], "train_sha256": sha256(dcfg["train"]),
+            "validation_file": dcfg.get("validation"),
+            "validation_sha256": sha256(dcfg["validation"]) if dcfg.get("validation") else None,
+            "contains_fake_data": any(r.get("fake") for r in train_rows),
+        },
+        "train_pairs": pair_stats(train_rows),
+        "eval_pairs": pair_stats(eval_rows) if eval_rows else None,
+    }
+
+    eval_ds = None
+    if eval_rows and lcfg.get("eval_by_pair_type"):
+        by_type = collections.defaultdict(list)
+        for r in eval_rows:
+            by_type[r["pair_type"]].append(r)
+        eval_ds = {pt: to_ds(rows) for pt, rows in sorted(by_type.items())}
+    elif eval_rows:
+        eval_ds = to_ds(eval_rows)
+
+    callbacks = [RunInfoCallback(info, out / "run_info.json")]
+    if eval_rows and lcfg.get("sample_generations"):
+        callbacks.append(SampleGenerationsCallback(eval_rows, lcfg["sample_generations"],
+                                                   lcfg.get("sample_max_new_tokens", 192), out, seed))
+
+    out.mkdir(parents=True, exist_ok=True)
+    trainer = EUGDPOTrainer(
+        model=mcfg["name_or_path"],
+        args=args,
+        train_dataset=to_ds(train_rows),
+        eval_dataset=eval_ds,
+        peft_config=peft_config,
+        callbacks=callbacks,
+    )
+    if trainer.accelerator.is_main_process:
+        (out / "run_info.json").write_text(json.dumps(info, indent=2, ensure_ascii=False))
+        print(json.dumps({"train_pairs": info["train_pairs"]}, indent=2, ensure_ascii=False))
+
+    trainer.train()
+    trainer.save_state()   # trainer_state.json: full per-step log_history, independent of report_to
+    if eval_rows:
+        metrics = trainer.evaluate()
+        trainer.log_metrics("eval", metrics)
+        trainer.save_metrics("eval", metrics)
+    trainer.save_model(str(out))
+    if trainer.accelerator.is_main_process:
+        trainer.processing_class.save_pretrained(str(out))
+
+    if cfg.get("merge_adapter") and peft_config is not None:
+        trainer.accelerator.wait_for_everyone()
+        if trainer.accelerator.is_main_process:
+            merged = trainer.accelerator.unwrap_model(trainer.model).merge_and_unload()
+            merged.save_pretrained(str(out / "merged"))
+            trainer.processing_class.save_pretrained(str(out / "merged"))
+            print(f"merged model saved to {out / 'merged'}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,27 @@
+# environments / caches
+.venv/
+venv-lumi/
+__pycache__/
+.pytest_cache/
+.DS_Store
+
+# private notes
+notes/
+CLAUDE.md
+
+# training outputs and logs
+runs/
+logs/
+wandb/
+
+# data: gated benchmark content, too large for git. Only the hand-review flags are tracked.
+data/*
+!data/curation/
+data/curation/*
+!data/curation/manual_flags.csv
+
+# results: only small aggregate summaries are tracked (others quote benchmark prompts/responses)
+results/*
+!results/vote_panels.txt
+!results/pair_yield_full_cut.txt
+!results/label_conflicts_summary.txt
