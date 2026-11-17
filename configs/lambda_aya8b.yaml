@@ -1,0 +1,64 @@
+# Lambda Cloud (NVIDIA, CUDA): plain DPO + LoRA on aya-expanse-8b, v0 pairs.
+# Same hyperparameters as configs/lumi_aya8b.yaml. Works on 1 or N GPUs: gradient accumulation is
+# derived from effective_batch_size, so the optimisation is identical either way.
+#   1 GPU : uv run python -m eug_dpo.train --config configs/lambda_aya8b.yaml
+#   N GPUs: uv run accelerate launch --num_processes N --config_file configs/accelerate/ddp.yaml \
+#               -m eug_dpo.train --config configs/lambda_aya8b.yaml
+# llama-3.1-8b: --set model.name_or_path=meta-llama/Llama-3.1-8B-Instruct \
+#   data.train=data/dpo_pairs/v0/llama-3.1-8b-instruct/train.jsonl \
+#   data.validation=data/dpo_pairs/v0/llama-3.1-8b-instruct/validation.jsonl dpo.output_dir=runs/llama8b_dpo_v0
+# Pilot first (see README "Running on Lambda"): --set dpo.max_steps=20 dpo.eval_steps=10 ...
+
+model:
+  name_or_path: CohereLabs/aya-expanse-8b   # gated: accept the license on HF and set HF_TOKEN
+  dtype: bfloat16
+  attn_implementation: sdpa   # flash_attention_2 is faster if flash-attn is installed
+
+data:
+  train: data/dpo_pairs/v0/aya-expanse-8b/train.jsonl
+  validation: data/dpo_pairs/v0/aya-expanse-8b/validation.jsonl
+  drop_over_length: true      # drop pairs > dpo.max_length (aya tokenizer) instead of truncating; counts in run_info.json
+  max_train_samples: null
+  max_eval_samples: 1000      # keeps periodic eval cheap; full val is ~3.9k pairs
+  languages: null
+
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules: all-linear
+
+logging:
+  eval_by_pair_type: true
+  sample_generations: 16
+  sample_max_new_tokens: 256
+  wandb_project: eu-guard-dpo
+  wandb_entity: openeurollm-project  # team on the CoreWeave W&B server (api.forge.coreweave.com)
+
+merge_adapter: true
+
+effective_batch_size: 64      # -> gradient_accumulation_steps = 64 / (2 x n_gpus)
+
+dpo:
+  output_dir: runs/aya8b_dpo_v0
+  loss_type: [sigmoid]        # plain DPO
+  beta: 0.1
+  max_length: 3072            # 2048 drops 1.4% (aya) / 7.3% (llama) of pairs, mostly hi/ga/mt/et/lv; 3072 drops <=5
+  learning_rate: 2.0e-5       # LoRA
+  num_train_epochs: 1
+  per_device_train_batch_size: 2
+  per_device_eval_batch_size: 2
+  gradient_checkpointing: true
+  gradient_checkpointing_kwargs: {use_reentrant: false}   # needed for LoRA + checkpointing under DDP
+  bf16: true
+  lr_scheduler_type: cosine
+  warmup_steps: 0.1
+  logging_steps: 5
+  eval_strategy: steps
+  eval_steps: 50
+  save_strategy: steps
+  save_steps: 50
+  save_total_limit: 3
+  report_to: wandb
+  seed: 42
+  ddp_find_unused_parameters: false

@@ -1,0 +1,56 @@
+# SkyPilot task: DPO training on Lambda Cloud.
+#
+#   Pilot (20 steps):
+#     sky launch -c dpo sky/train_lambda.yaml --secret HF_TOKEN --secret WANDB_API_KEY \
+#         --env TRAIN_ARGS="--set dpo.max_steps=20 dpo.eval_steps=10 data.max_eval_samples=64 dpo.output_dir=runs/pilot"
+#   Full run on an existing cluster (skips provisioning + setup):
+#     sky exec dpo sky/train_lambda.yaml --secret HF_TOKEN --secret WANDB_API_KEY
+#   Copy results back, then tear down (Lambda cannot stop instances, only terminate):
+#     rsync -avz --exclude 'merged/' dpo:~/sky_workdir/runs/ ./runs/
+#     sky down dpo
+
+name: eug-dpo
+
+resources:
+  infra: lambda
+  # 8B + LoRA at max_length 3072 needs an 80 GB card. SkyPilot takes whichever is available/cheapest.
+  # Not GH200: it's ARM, and uv.lock only covers x86_64 Linux.
+  accelerators: {H100:1, A100-80GB:1}
+
+# The repo is synced to ~/sky_workdir on the instance (respects .gitignore, so data/ is NOT synced).
+workdir: .
+
+# git-ignored data that training needs, copied separately.
+file_mounts:
+  ~/eug_data/dpo_pairs_v0: ./data/dpo_pairs/v0
+  ~/eug_data/eu_guard_v1: ./data/eu_guard_v1
+
+secrets:
+  HF_TOKEN: null        # gated models (aya-expanse-8b, Llama-3.1); passed with --secret
+  WANDB_API_KEY: null   # key from https://forge.coreweave.com (NOT wandb.ai)
+
+envs:
+  WANDB_BASE_URL: https://api.forge.coreweave.com
+  CONFIG: configs/lambda_aya8b.yaml
+  TRAIN_ARGS: ""
+
+setup: |
+  set -euo pipefail
+  command -v uv || curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+  mkdir -p data/dpo_pairs
+  ln -sfn ~/eug_data/dpo_pairs_v0 data/dpo_pairs/v0
+  ln -sfn ~/eug_data/eu_guard_v1 data/eu_guard_v1
+  uv sync
+  uv run python -c "import torch; assert torch.cuda.is_available(); print(torch.__version__, torch.cuda.get_device_name())"
+
+run: |
+  set -euo pipefail
+  export PATH="$HOME/.local/bin:$PATH"
+  nvidia-smi
+  if [ "$SKYPILOT_NUM_GPUS_PER_NODE" -gt 1 ]; then
+    uv run accelerate launch --num_processes "$SKYPILOT_NUM_GPUS_PER_NODE" \
+        --config_file configs/accelerate/ddp.yaml -m eug_dpo.train --config "$CONFIG" $TRAIN_ARGS
+  else
+    uv run python -m eug_dpo.train --config "$CONFIG" $TRAIN_ARGS
+  fi
