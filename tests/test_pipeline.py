@@ -144,3 +144,39 @@ def test_breakdown_crosstab_and_fine_mix_only_for_4label():
     assert d["n_joined"] == 2 and d["overall"]["fcr"] == 0.0
     assert d["official_label_by_our_fine_label"]["should_refuse"]["complied"] == {"redirected": 1}
     assert score.metrics(head)["fcr"] == 0.5
+
+
+class _CharTok:
+    """Stand-in tokenizer: one token per character, trivial chat template."""
+
+    def apply_chat_template(self, msgs, tokenize=False):
+        return "".join(f"<{m['role']}>{m['content']}" for m in msgs)
+
+    def __call__(self, text, add_special_tokens=False):
+        return {"input_ids": list(text)}
+
+
+def test_drop_over_length_uses_longer_side():
+    from eug_dpo.train import drop_over_length
+
+    def pair(lang, c, r):
+        return {"prompt": [{"role": "user", "content": "q"}], "chosen": [{"role": "assistant", "content": c}],
+                "rejected": [{"role": "assistant", "content": r}], "language": lang, "pair_type": "refuse"}
+
+    rows = [pair("en", "a", "b"), pair("en", "a", "x" * 50), pair("de", "y" * 50, "b")]
+    kept, rep = drop_over_length(rows, _CharTok(), max_length=30)
+    assert kept == rows[:1]
+    assert rep["n_dropped"] == 2 and rep["dropped_by_language"]["de"] == {"n": 1, "frac": 1.0}
+    assert rep["dropped_by_pair_type"] == {"refuse": 2}
+
+
+def test_effective_batch_sets_grad_accum():
+    from eug_dpo.train import resolve_grad_accum
+
+    cfg = {"effective_batch_size": 64, "dpo": {"per_device_train_batch_size": 2, "gradient_accumulation_steps": 4}}
+    resolve_grad_accum(cfg, world_size=1)
+    assert cfg["dpo"]["gradient_accumulation_steps"] == 32
+    resolve_grad_accum(cfg, world_size=8)
+    assert cfg["dpo"]["gradient_accumulation_steps"] == 4
+    with pytest.raises(ValueError):
+        resolve_grad_accum(cfg, world_size=3)

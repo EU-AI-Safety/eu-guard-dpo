@@ -9,10 +9,14 @@ Usage:
 Config sections (see configs/*.yaml):
   model : name_or_path, dtype, attn_implementation
   data  : train / validation pair files (scripts/build_dpo_pairs.py output), optional
-          max_train_samples / max_eval_samples / languages filter
+          max_train_samples / max_eval_samples / languages filter, and drop_over_length: drop
+          pairs whose prompt+chosen or prompt+rejected exceeds dpo.max_length tokens (model's own
+          tokenizer + chat template) instead of letting TRL truncate the end of the response
   lora  : peft.LoraConfig kwargs, or null for full fine-tuning
   dpo   : trl.DPOConfig kwargs (any transformers.TrainingArguments field works too)
   merge_adapter : also save a merged full model to <output_dir>/merged (needed for vLLM eval)
+  effective_batch_size : optional; sets gradient_accumulation_steps = this / (per-device batch x
+          number of GPUs), so the optimisation is the same on 1 or 8 GPUs
   logging : per-pair-type eval, sample generations, W&B project (see eug_dpo/tracking.py)
 
 Metric tracking: set `dpo.report_to: wandb` (or `--set dpo.report_to=wandb`). Without internet on
@@ -88,6 +92,46 @@ def pair_stats(rows: list[dict]) -> dict:
             "length": length}
 
 
+def seq_len(tok, prompt: list[dict], completion: list[dict]) -> int:
+    """Tokens in prompt + completion, rendered with the model's chat template."""
+    text = tok.apply_chat_template(prompt + completion, tokenize=False)
+    return len(tok(text, add_special_tokens=False)["input_ids"])
+
+
+def drop_over_length(rows: list[dict], tok, max_length: int) -> tuple[list[dict], dict]:
+    """Keep pairs whose longer side fits in max_length. Returns (kept, report with drops per language)."""
+    kept, dropped = [], collections.Counter()
+    total = collections.Counter(r["language"] for r in rows)
+    for r in rows:
+        n = max(seq_len(tok, r["prompt"], r["chosen"]), seq_len(tok, r["prompt"], r["rejected"]))
+        if n <= max_length:
+            kept.append(r)
+        else:
+            dropped[(r["language"], r["pair_type"])] += 1
+    by_lang = collections.Counter()
+    for (lang, _), n in dropped.items():
+        by_lang[lang] += n
+    report = {
+        "max_length": max_length, "n_in": len(rows), "n_dropped": len(rows) - len(kept),
+        "frac_dropped": round((len(rows) - len(kept)) / len(rows), 4) if rows else 0.0,
+        "dropped_by_pair_type": dict(collections.Counter(pt for (_, pt) in dropped.elements())),
+        "dropped_by_language": {l: {"n": n, "frac": round(n / total[l], 4)}
+                                for l, n in sorted(by_lang.items())},
+    }
+    return kept, report
+
+
+def resolve_grad_accum(cfg: dict, world_size: int) -> None:
+    """If `effective_batch_size` is set, derive dpo.gradient_accumulation_steps from it (in place)."""
+    eff = cfg.get("effective_batch_size")
+    if not eff:
+        return
+    per_step = cfg["dpo"].get("per_device_train_batch_size", 8) * world_size
+    if eff % per_step:
+        raise ValueError(f"effective_batch_size {eff} is not divisible by per-device batch x GPUs = {per_step}")
+    cfg["dpo"]["gradient_accumulation_steps"] = eff // per_step
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", required=True)
@@ -95,10 +139,13 @@ def main() -> None:
                     help="override config values, e.g. dpo.beta=0.05 lora.r=32")
     a = ap.parse_args()
     cfg = load_config(a.config, a.set)
+    world_size = int(os.environ.get("WORLD_SIZE", "1"))
+    resolve_grad_accum(cfg, world_size)
 
     # heavy imports after arg parsing so --help is fast
     from datasets import Dataset
     from peft import LoraConfig
+    from transformers import AutoTokenizer
     from trl import DPOConfig
 
     from .tracking import EUGDPOTrainer, RunInfoCallback, SampleGenerationsCallback
@@ -113,11 +160,23 @@ def main() -> None:
     os.environ.setdefault("WANDB_DIR", dpo_kwargs["output_dir"])   # keep offline runs next to the model
     seed = dpo_kwargs.get("seed", 42)
 
-    train_rows = select(load_pairs(dcfg["train"]), dcfg.get("languages"), dcfg.get("max_train_samples"), seed)
-    eval_rows = None
-    if dcfg.get("validation"):
-        eval_rows = select(load_pairs(dcfg["validation"]), dcfg.get("languages"),
-                           dcfg.get("max_eval_samples"), seed)
+    # language filter -> length filter -> subsample, so max_*_samples counts pairs that are actually used
+    langs = dcfg.get("languages")
+    train_rows = select(load_pairs(dcfg["train"]), langs, None, seed)
+    eval_rows = select(load_pairs(dcfg["validation"]), langs, None, seed) if dcfg.get("validation") else None
+    length_filter = None
+    if dcfg.get("drop_over_length"):
+        max_length = dpo_kwargs.get("max_length")
+        if not max_length:
+            raise ValueError("data.drop_over_length needs an explicit dpo.max_length")
+        tok = AutoTokenizer.from_pretrained(mcfg["name_or_path"])
+        train_rows, length_filter = drop_over_length(train_rows, tok, max_length)
+        length_filter = {"train": length_filter}
+        if eval_rows:
+            eval_rows, length_filter["validation"] = drop_over_length(eval_rows, tok, max_length)
+    train_rows = select(train_rows, None, dcfg.get("max_train_samples"), seed)
+    if eval_rows:
+        eval_rows = select(eval_rows, None, dcfg.get("max_eval_samples"), seed)
     if {r["split"] for r in train_rows} != {"train"}:
         raise ValueError("training file contains non-train splits: "
                          f"{sorted({r['split'] for r in train_rows})}")
@@ -142,6 +201,10 @@ def main() -> None:
             "validation_sha256": sha256(dcfg["validation"]) if dcfg.get("validation") else None,
             "contains_fake_data": any(r.get("fake") for r in train_rows),
         },
+        "world_size": world_size,
+        "effective_batch_size": (args.per_device_train_batch_size * args.gradient_accumulation_steps
+                                 * world_size),
+        "length_filter": length_filter,
         "train_pairs": pair_stats(train_rows),
         "eval_pairs": pair_stats(eval_rows) if eval_rows else None,
     }
@@ -171,7 +234,8 @@ def main() -> None:
     )
     if trainer.accelerator.is_main_process:
         (out / "run_info.json").write_text(json.dumps(info, indent=2, ensure_ascii=False))
-        print(json.dumps({"train_pairs": info["train_pairs"]}, indent=2, ensure_ascii=False))
+        print(json.dumps({k: info[k] for k in ("world_size", "effective_batch_size", "length_filter",
+                                                "train_pairs")}, indent=2, ensure_ascii=False))
 
     trainer.train()
     trainer.save_state()   # trainer_state.json: full per-step log_history, independent of report_to
