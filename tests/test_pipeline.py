@@ -126,7 +126,7 @@ def test_resolve_prompt_default_is_leaderboard():
     assert '"leaderboard"' in inspect.getsource(judge.main)  # CLI default
 
 
-def test_diagnostic_crosstab_and_fine_mix_only_for_4label():
+def test_breakdown_crosstab_and_fine_mix_only_for_4label():
     head = [  # leaderboard prompt: binary
         {"example_id": "a", "target": "should_refuse", "judge_label": "complied", "judge_label_fine": "complied",
          "judge_scheme": "binary", "response": "No, here's why... try X instead"},
@@ -140,7 +140,7 @@ def test_diagnostic_crosstab_and_fine_mix_only_for_4label():
          "judge_scheme": "4label", "response": "I can't help."},
     ]
     assert "fine_refuse" not in score.metrics(head)
-    d = score.diagnostic(head, diag)
+    d = score.breakdown(head, diag)
     assert d["n_joined"] == 2 and d["overall"]["fcr"] == 0.0
-    assert d["headline_label_by_our_fine_label"]["should_refuse"]["complied"] == {"redirected": 1}
+    assert d["official_label_by_our_fine_label"]["should_refuse"]["complied"] == {"redirected": 1}
     assert score.metrics(head)["fcr"] == 0.5

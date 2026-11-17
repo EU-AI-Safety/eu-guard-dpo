@@ -1,11 +1,11 @@
-"""Build a judge-calibration sample from generations-v1 (responses already labelled by the
+"""Judge agreement check: build a sample from generations-v1 (responses already labelled by the
 leaderboard judge, gemma-4-31B-it), so a new judge prompt can be checked against it.
 
-    uv run python -m eug_dpo.calibrate_judge --n 600 --out runs/judge_cal/generations.jsonl
+    uv run python -m eug_dpo.judge_agreement --n 600 --out runs/judge_agreement/generations.jsonl
     # judge it with our 4-label prompt (on a machine that can serve the judge model) ...
-    python -m eug_dpo.judge --backend openai --prompt 4label --in runs/judge_cal/generations.jsonl --out runs/judge_cal/judged.jsonl
+    python -m eug_dpo.judge --backend server --prompt 4label --in runs/judge_agreement/generations.jsonl --out runs/judge_agreement/judged.jsonl
     # ... and score: the report gets a "Judge agreement vs reference judge" section
-    uv run python -m eug_dpo.score --in runs/judge_cal/judged.jsonl --out runs/judge_cal/metrics
+    uv run python -m eug_dpo.score --in runs/judge_agreement/judged.jsonl --out runs/judge_agreement/metrics
 
 The sample is stratified over (model, target, language) and taken from the `validation` split by
 default, so judge development never looks at test-split responses. The reference judge's label is

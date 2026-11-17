@@ -1,7 +1,7 @@
 #!/bin/bash
 # Eval on LUMI: generate on the v1 TEST split with vLLM, judge with gemma4-31b-it, score.
 # TEMPLATE -- UNTESTED. vLLM on ROCm needs a vLLM-enabled container (TODO: check what Saurav
-# used for the generations-v1 runs and reuse that setup). Judge: leaderboard prompt (headline) + our 4-label prompt (diagnostic).
+# used for the generations-v1 runs and reuse that setup). Judge: leaderboard prompt (official score) + our 4-label prompt (breakdown).
 #
 #   sbatch slurm/eval_lumi.sbatch runs/aya8b_dpo_v0/merged runs/aya8b_dpo_v0/eval
 #   sbatch slurm/eval_lumi.sbatch CohereLabs/aya-expanse-8b runs/aya8b_base/eval   # baseline
@@ -33,12 +33,12 @@ HIP_VISIBLE_DEVICES=0,1 run python -m eug_dpo.generate --backend vllm --tensor-p
 HIP_VISIBLE_DEVICES=2,3,4,5 run vllm serve "$JUDGE" --tensor-parallel-size 4 --port 8000 &
 SERVER=$!
 until curl -sf localhost:8000/v1/models >/dev/null; do sleep 15; done
-run python -m eug_dpo.judge --backend openai --judge-model "$JUDGE" --prompt leaderboard \
+run python -m eug_dpo.judge --backend server --judge-model "$JUDGE" --prompt leaderboard \
     --in "$OUT/generations.jsonl" --out "$OUT/judged.jsonl"
-run python -m eug_dpo.judge --backend openai --judge-model "$JUDGE" --prompt 4label \
+run python -m eug_dpo.judge --backend server --judge-model "$JUDGE" --prompt 4label \
     --in "$OUT/generations.jsonl" --out "$OUT/judged_4label.jsonl"
 kill $SERVER
 
-# 3) score (add --baseline <base>/judged.jsonl --baseline-diagnostic <base>/judged_4label.jsonl and
+# 3) score (add --baseline <base>/judged.jsonl --baseline-breakdown <base>/judged_4label.jsonl and
 #    --resource-csv <HPLT table> when available)
-run python -m eug_dpo.score --in "$OUT/judged.jsonl" --diagnostic "$OUT/judged_4label.jsonl" --out "$OUT/metrics"
+run python -m eug_dpo.score --in "$OUT/judged.jsonl" --breakdown "$OUT/judged_4label.jsonl" --out "$OUT/metrics"
