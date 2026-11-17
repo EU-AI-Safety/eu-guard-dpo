@@ -24,7 +24,7 @@ logging:                      # extra training-time logging (src/eug_dpo/trackin
   sample_generations: 16      # fixed val prompts generated at every eval -> samples.jsonl (+ W&B table)
   sample_max_new_tokens: 256
   wandb_project: eu-guard-dpo # used when dpo.report_to: wandb (env WANDB_PROJECT overrides)
-  wandb_entity: null
+  wandb_entity: openeurollm-project
 
 merge_adapter: true
 
