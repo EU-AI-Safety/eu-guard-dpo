@@ -180,6 +180,8 @@ cleaned word counts × 1.3 used by the leaderboard analysis ([EU-AI-Safety/eu_ai
 
 ### Comparing runs: base vs DPO table and figures
 
+Results so far: [aya-expanse-8b + DPO v0](docs/eval_aya8b_dpo_v0.md).
+
 `score` reports one run (optionally against one baseline). To compare runs side by side, and to make the
 figures, use `compare` and `figures`. Both take the same run arguments, so one model today and several
 models later use the same commands:
