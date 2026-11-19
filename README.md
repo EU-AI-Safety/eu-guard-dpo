@@ -174,8 +174,78 @@ uv run python -m eug_dpo.score --in runs/judge_agreement/judged.jsonl --out runs
 | `median_len_*` | median response length per target class, to catch a "risky prompt → short reply" shortcut |
 | per-language F1 | plus Spearman(per-language F1, resource level) with `--resource-csv` |
 
-`--resource-csv` takes columns `language_code,resource`. The real file will be the HPLT v2 token counts
-(from David). `configs/fake_resource.csv` is a placeholder.
+`--resource-csv` takes columns `language_code,resource`. `configs/hplt_v2_resource.csv` has the HPLT v2
+cleaned word counts × 1.3 used by the leaderboard analysis ([EU-AI-Safety/eu_ai_safety](https://github.com/EU-AI-Safety/eu_ai_safety)
+`plot_by_resource.py`); `configs/fake_resource.csv` is only for the smoke test.
+
+### Comparing runs: base vs DPO table and figures
+
+`score` reports one run (optionally against one baseline). To compare runs side by side, and to make the
+figures, use `compare` and `figures`. Both take the same run arguments, so one model today and several
+models later use the same commands:
+
+| Argument | Adds |
+|---|---|
+| `--eval-dir [MODEL=]DIR` | an `eval_pipeline.sh` output dir: runs `MODEL-base` and `MODEL-dpo` from `DIR/{base,dpo}/judged.jsonl`, plus their delta. Without `MODEL=`, the adapter repo name is used. Repeat per model. |
+| `--run NAME=PATH` | any official `judged.jsonl`, or a generations-v1 parquet (`data/generations_v1/annex_iii/<model>.parquet`, test split) to show leaderboard models as reference |
+| `--delta RUN:BASELINE` | an extra delta. Without `--eval-dir` or `--delta`, every run is compared with the first one. |
+
+Only use files judged with the leaderboard prompt here (`judged.jsonl`, not `judged_4label.jsonl`).
+Runs are restricted to the example_ids they all share. The generations-v1 parquets were judged by the
+same gemma-4-31B-it judge with the same prompt, so they are comparable to our runs. Our vLLM base
+aya-expanse-8b scores 0.533 macro F1, against 0.532 for its generations-v1 row.
+
+Both at once, into `results/compare/<NAME>/` (`table.md` + `figures/`):
+
+```bash
+# get the judged files of a finished eval (eval_pipeline.sh uploads them to the adapter repo)
+uv run hf download kerkathy/eug-dpo-aya8b_dpo_v0 --include "eval/test/*/judged.jsonl" \
+    --local-dir runs/eval/eug-dpo-aya8b_dpo_v0
+bash scripts/compare_runs.sh aya8b --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/eval/test
+
+# later: several DPO models, plus leaderboard models for context
+bash scripts/compare_runs.sh all \
+    --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/eval/test \
+    --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_v0/eval/test \
+    --run qwen3.6=data/generations_v1/annex_iii/qwen3.6-35b-a3b.parquet \
+    --run eurollm-22b=data/generations_v1/annex_iii/eurollm-22b-instruct.parquet
+```
+
+`FORMAT=png bash scripts/compare_runs.sh ...` writes PNGs instead of PDFs. Or run the two steps separately:
+
+```bash
+uv run python -m eug_dpo.compare --eval-dir aya8b=DIR --out results/compare/aya8b/table
+uv run --with matplotlib python -m eug_dpo.figures --eval-dir aya8b=DIR --out results/compare/aya8b/figures
+```
+
+(`uv sync --extra plots` installs matplotlib permanently. On the Mac add `--extra mlx`, or the MLX packages
+get removed.) `eval_pipeline.sh` also writes `compare.md` next to the scores; the figures are made locally.
+
+**Table** (`table.md`, `table.json`, `table_per_language.csv`):
+
+- Overall macro F1, F1 per class, accuracy, FCR, FRR, invalid rate and median length per run. Each delta
+  has a 95% CI from a paired bootstrap over *concepts*: the 36 translations of a prompt move together,
+  because they are not independent samples.
+- Language-resource dependence per run: Pearson r of the per-language metric against log10(HPLT tokens),
+  Spearman ρ, and the spread across languages (max − min). The project goal is a lower r and a smaller
+  gap. For each delta, the correlation of the per-language gain with resource level (negative = the
+  low-resource languages gained more).
+- Per-language macro F1, FCR and FRR for every run plus deltas, highest-resource language first.
+
+**Figures** (pdf by default):
+
+| File | Shows |
+|---|---|
+| `overall` | macro F1 / FCR / FRR per run |
+| `macro_f1_by_language` | grouped bars, one bar per run, languages highest-resource first (`--sort score` to sort by the first run's F1). From 3 runs on, a black line marks the average |
+| `fcr_frr_by_language` | FCR and FRR stacked on a shared language axis |
+| `{macro_f1,fcr,frr}_vs_resource` | per-language metric vs HPLT v2 tokens (log x), OLS fit and Pearson r per run. Language codes are labelled for up to 2 runs; from 3 runs on, a pooled fit is added |
+| `macro_f1_by_language_range` | (3+ runs) mean over runs with min/max whiskers, as in the leaderboard repo |
+| `delta_by_language` | Δ macro F1 and Δ FCR per language for each delta |
+| `shift_vs_resource` | one panel per delta: an arrow per language from baseline to run, both fits |
+
+Colours: the base and DPO runs of a model share a hue (base light, DPO dark), and every `--run` gets its
+own hue. tab20 has 10 hue pairs, so more than 10 colour groups repeat.
 
 ## Training
 
@@ -378,7 +448,8 @@ metadata columns first.
 
 - [ ] Run the judge agreement check (`eug_dpo.judge_agreement`) with gemma-4-31B-it, to know how far
       the 4-label breakdown can be trusted.
-- [ ] Get the HPLT v2 per-language token table (from David) for `--resource-csv`.
+- [ ] Confirm with David that the HPLT v2 table in `configs/hplt_v2_resource.csv` (copied from the
+      leaderboard analysis) is the one to report against.
 - [ ] Find a vLLM-on-ROCm container on LUMI (ideally the setup used for generations-v1).
 - [ ] LUMI training, probably via OpenEuroLLM/post-training (see above). Tune `learning_rate` /
       `beta` on the validation split.
@@ -387,8 +458,10 @@ metadata columns first.
 
 ```
 configs/            run configs, accelerate configs, judge prompts (leaderboard + 4label)
-src/eug_dpo/        pipeline package: fake_data, train, generate, judge, score, judge_agreement, tracking, hub, io
-scripts/            data curation (build_dpo_pairs.py, flag_label_conflicts.py, ...) + smoke_local.sh
+src/eug_dpo/        pipeline package: fake_data, train, generate, judge, score, compare, figures, runs,
+                    judge_agreement, tracking, hub, io
+scripts/            data curation (build_dpo_pairs.py, flag_label_conflicts.py, ...), smoke_local.sh,
+                    eval_pipeline.sh, compare_runs.sh
 slurm/              LUMI job templates
 sky/                SkyPilot tasks for cloud GPUs (Lambda, Runpod)
 tests/              unit tests

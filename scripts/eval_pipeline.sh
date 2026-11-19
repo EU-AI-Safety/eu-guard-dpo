@@ -140,6 +140,9 @@ uv run python -m eug_dpo.score --in "$OUT/base/judged.jsonl" --breakdown "$OUT/b
 uv run python -m eug_dpo.score --in "$OUT/dpo/judged.jsonl" --breakdown "$OUT/dpo/judged_4label.jsonl" \
     --baseline "$OUT/base/judged.jsonl" --baseline-breakdown "$OUT/base/judged_4label.jsonl" \
     --out "$OUT/metrics_dpo_vs_base"
+# base vs DPO table with bootstrap CIs and resource dependence (figures: scripts/compare_runs.sh, locally)
+uv run python -m eug_dpo.compare --eval-dir "$OUT" --out "$OUT/compare" \
+  || echo "[eval] WARNING: compare table failed"
 cp logs/vllm_*.log "$OUT/" 2>/dev/null || true
 # everything is finished now, so the whole folder (minus the adapter weights) can go up in one commit
 uv run --quiet hf upload "$ADAPTER_REPO" "$OUT" "$HUB_PATH" --exclude "adapter/*" \

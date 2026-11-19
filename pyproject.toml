@@ -19,6 +19,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Figures (eug_dpo.figures): uv sync --extra plots
+plots = ["matplotlib>=3.9"]
 # Apple-silicon only: 4-bit QLoRA DPO (mlx_lm_lora.train) + `generate --backend mlx` + local judge server.
 mlx = [
     "mlx-lm-lora==5.10.2; sys_platform == 'darwin'",
