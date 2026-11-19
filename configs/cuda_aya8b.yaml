@@ -5,7 +5,7 @@
 #   N GPUs: uv run accelerate launch --num_processes N --config_file configs/accelerate/ddp.yaml \
 #               -m eug_dpo.train --config configs/cuda_aya8b.yaml
 # llama-3.1-8b-instruct: configs/cuda_llama8b.yaml
-# Pilot first (see README "Running on cloud GPUs"): --set dpo.max_steps=20 dpo.eval_steps=10 ...
+# Pilot first (see docs/compute.md): --set dpo.max_steps=20 dpo.eval_steps=10 ...
 
 model:
   name_or_path: CohereLabs/aya-expanse-8b   # gated: accept the license on HF and set HF_TOKEN

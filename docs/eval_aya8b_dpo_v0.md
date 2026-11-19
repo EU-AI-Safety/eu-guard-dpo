@@ -158,4 +158,4 @@ FORMAT=png bash scripts/compare_runs.sh aya8b --eval-dir aya8b=runs/eval/eug-dpo
 
 This writes the table (`results/compare/aya8b/table.md`, also `.json` and a per-language `.csv`) and the
 figures (`results/compare/aya8b/figures/`). Add `--eval-dir` per DPO model and `--run NAME=PATH` for
-leaderboard models from generations-v1; see "Comparing runs" in the README.
+leaderboard models from generations-v1; see [evaluation.md](evaluation.md#comparing-runs-tables-and-figures).

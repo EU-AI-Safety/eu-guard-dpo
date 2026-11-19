@@ -41,7 +41,7 @@ packages = ["src/eug_dpo"]
 
 [tool.uv]
 # Lock only for Apple-silicon laptops and x86_64 Linux. On LUMI the GPU stack (ROCm torch, vLLM)
-# comes from a container instead of this lock -- see README "Running on LUMI".
+# comes from a container instead of this lock -- see docs/compute.md "LUMI".
 environments = [
     "sys_platform == 'darwin' and platform_machine == 'arm64'",
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
