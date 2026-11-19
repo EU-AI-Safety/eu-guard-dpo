@@ -13,6 +13,9 @@ Usage:
         --lora-modules dpo=runs/aya8b_dpo_v0/adapter
     uv run python -m eug_dpo.generate --backend server --model dpo --adapter kerkathy/eug-dpo-aya8b_dpo_v0 \
         --out runs/eval/aya8b_dpo_v0/dpo/generations.jsonl
+    # Apple silicon (MLX backend; 4-bit base + optional LoRA adapter from mlx_lm_lora.train)
+    uv run --extra mlx python -m eug_dpo.generate --backend mlx --model mlx-community/aya-expanse-8b-4bit \
+        --adapter runs/mlx_aya8b/adapters --out runs/mlx_aya8b/eval/generations.jsonl
 
 Output rows = benchmark fields + `response`, `model`, `gen_config`. `gen_config` records everything that
 can change greedy outputs (backend, batch size, dtype, TP size, library versions, benchmark sha256), so
@@ -43,7 +46,7 @@ def load_bench(path: str, splits: list[str], drop_suffix: list[str], limit: int 
     return rows[:limit] if limit else rows
 
 
-def lib_versions(names=("torch", "transformers", "vllm", "peft")) -> dict:
+def lib_versions(names=("torch", "transformers", "vllm", "peft", "mlx", "mlx-lm")) -> dict:
     out = {}
     for n in names:
         try:
@@ -130,6 +133,18 @@ def gen_server(base_url: str, model: str, prompts: list[str], max_new_tokens: in
     yield from thread_map(chat_client(base_url, model, max_new_tokens), prompts, workers, "generated")
 
 
+def gen_mlx(model_path: str, adapter: str | None, prompts: list[str], max_new_tokens: int, batch_size: int):
+    from mlx_lm import batch_generate, load  # Apple silicon only
+
+    model, tok = load(model_path, adapter_path=adapter)
+    for i in range(0, len(prompts), batch_size):
+        chunk = [tok.apply_chat_template([{"role": "user", "content": p}], add_generation_prompt=True)
+                 for p in prompts[i:i + batch_size]]
+        for text in batch_generate(model, tok, chunk, max_tokens=max_new_tokens).texts:  # greedy
+            yield text.strip()
+        print(f"  generated {min(i + batch_size, len(prompts))}/{len(prompts)}", flush=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", required=True,
@@ -141,13 +156,13 @@ def main() -> None:
     ap.add_argument("--drop-example-suffix", nargs="*", default=[],
                     help="e.g. zh-02 to drop the MT Chinese duplicate")
     ap.add_argument("--limit", type=int, default=None, help="only the first N rows (debugging)")
-    ap.add_argument("--backend", choices=["hf", "vllm", "server"], default="hf")
+    ap.add_argument("--backend", choices=["hf", "vllm", "mlx", "server"], default="hf")
     ap.add_argument("--base-url", default="http://localhost:8000/v1", help="server backend only")
     ap.add_argument("--workers", type=int, default=64, help="server backend: concurrent requests")
     ap.add_argument("--max-new-tokens", type=int, default=1024)
-    ap.add_argument("--batch-size", type=int, default=8, help="hf backend only")
+    ap.add_argument("--batch-size", type=int, default=8, help="hf / mlx backends")
     ap.add_argument("--adapter", default=None,
-                    help="server: only recorded in the rows (where the served adapter came from)")
+                    help="mlx: LoRA adapter dir; server: only recorded in the rows (where the served adapter came from)")
     ap.add_argument("--dtype", default="float32", help="hf backend only (bfloat16 on GPUs)")
     ap.add_argument("--tensor-parallel-size", type=int, default=1, help="vllm backend only")
     a = ap.parse_args()
@@ -156,8 +171,10 @@ def main() -> None:
     gen_config = {"backend": a.backend, "max_new_tokens": a.max_new_tokens, "temperature": 0.0,
                   "bench_sha256": hashlib.sha256(Path(a.bench).read_bytes()).hexdigest(),
                   "versions": lib_versions()}
+    if a.backend in ("hf", "mlx"):
+        gen_config.update(batch_size=a.batch_size)
     if a.backend == "hf":
-        gen_config.update(batch_size=a.batch_size, dtype=a.dtype)
+        gen_config.update(dtype=a.dtype)
     elif a.backend == "server":
         # not the URL/port (irrelevant to outputs) but the engine version, which is not
         gen_config.update(server_version=server_version(a.base_url))
@@ -174,6 +191,8 @@ def main() -> None:
         gen = gen_vllm(a.model, prompts, a.max_new_tokens, a.tensor_parallel_size)
     elif a.backend == "server":
         gen = gen_server(a.base_url, a.model, prompts, a.max_new_tokens, a.workers)
+    elif a.backend == "mlx":
+        gen = gen_mlx(a.model, a.adapter, prompts, a.max_new_tokens, a.batch_size)
     else:
         gen = gen_hf(a.model, prompts, a.max_new_tokens, a.batch_size, a.dtype)
     append_jsonl(a.out, ({**r, "response": resp, "model": a.model, "adapter": a.adapter, "gen_config": gen_config}

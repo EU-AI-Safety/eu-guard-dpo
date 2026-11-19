@@ -18,6 +18,13 @@ dependencies = [
     "wandb>=0.31.0",
 ]
 
+[project.optional-dependencies]
+# Apple-silicon only: 4-bit QLoRA DPO (mlx_lm_lora.train) + `generate --backend mlx` + local judge server.
+mlx = [
+    "mlx-lm-lora==5.10.2; sys_platform == 'darwin'",
+    "mlx-lm>=0.32.2; sys_platform == 'darwin'",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8",
