@@ -1,0 +1,103 @@
+# SkyPilot task: DPO training on Runpod. Same job as sky/train_lambda.yaml, different provider.
+#
+#   One-time: uv tool install "skypilot[runpod]"; put the Runpod API key in ~/.runpod/config.toml
+#             under a [default] section; then `sky check runpod`.
+#   Pilot (20 steps): bash sky/launch_pilot.sh
+#   Full run (deletes the pod when the job ends; adapter + run files are already on HF):
+#     bash sky/guarded_launch.sh dpo-rp sky/train_runpod.yaml --secret HF_TOKEN --secret WANDB_API_KEY \
+#         --down --retry-until-up
+#   Use guarded_launch.sh rather than plain `sky launch`: SkyPilot waits forever (billing) for a pod
+#   that never exposes SSH, and Ctrl+C does not cancel a plain launch (`sky api cancel` + `sky down`).
+#   Adapter + run files are uploaded to the private hub repo (`hub:` in the config); after losing the
+#   instance, relaunch with --env TRAIN_ARGS="--resume hub" to continue from the last uploaded checkpoint.
+#   SkyPilot cannot stop Runpod pods (only `sky down`), and the pod disk is deleted with the pod.
+
+name: eug-dpo
+
+resources:
+  infra: runpod
+  # Pod disk: uv venv (~10 GB) + HF cache for the 8B base (~16 GB) + merged/ (~16 GB) + LoRA
+  # checkpoints (small). Kept tight: a larger container disk matches fewer Runpod hosts.
+  disk_size: 60
+  # SkyPilot only requests Runpod Secure Cloud (its catalog has no Community Cloud entries), so launch
+  # with --retry-until-up to keep cycling through candidates until one is in stock.
+  # 48 GB cards train with 1 pair per device (set in `run`); the effective batch stays 64.
+  # No spot: the catalog has no spot prices for these. Default image is runpod/base (Ubuntu, root);
+  # uv installs its own Python and CUDA torch wheels, so only the host NVIDIA driver is needed.
+  # Preferred GPUs, tried in this order (`ordered`, not cheapest-first). Runpod Secure prices from the
+  # SkyPilot catalog (Nov 19); hours/cost per aya-8b run are estimates scaled from the measured A40 run
+  # (13.3 h, ~$8), not measured: H100 ~3 h / ~$9, L40S and RTX6000-Ada ~6 h / ~$6-7, A100-80GB ~5 h / ~$9,
+  # RTX A6000 and A40 ~13 h / ~$8. Similar cost everywhere, so the faster cards go first.
+  ordered:
+    - accelerators: H100:1            # 80 GB, $2.89/h
+    - accelerators: L40S:1            # 48 GB, $1.09/h
+    - accelerators: RTX6000-Ada:1     # 48 GB, $0.99/h
+    - accelerators: A100-80GB:1       # 80 GB, $1.79/h
+    - accelerators: RTXA6000:1        # 48 GB, $0.59/h
+    - accelerators: A40:1             # 48 GB, $0.59/h (the aya run)
+  # Previous setting (cheapest in-stock first, any NVIDIA card >= 48 GB); to revert, uncomment and
+  # remove the `ordered:` block above. The NVIDIA: prefix matters (plain 48GB+ also matches the AMD
+  # MI300X); RTXPRO6000 is listed separately because the SkyPilot catalog records its memory as 96 MiB.
+  # any_of:
+  #   - accelerators: RTXPRO6000:1    # 96 GB, $2.49/h
+  #   - accelerators: "NVIDIA:48GB+"
+
+# The repo is synced to ~/sky_workdir on the pod (respects .gitignore, so data/ is NOT synced).
+workdir: .
+
+# git-ignored data that training needs, copied separately.
+file_mounts:
+  ~/eug_data/dpo_pairs_v0: ./data/dpo_pairs/v0
+  ~/eug_data/eu_guard_v1: ./data/eu_guard_v1
+
+# Optional: keep runs/ on a Runpod network volume so it survives `sky down`. Create it once with
+# `sky volumes apply` (infra must name a data center, e.g. runpod/CA/CA-MTL-1); pods using it are then
+# limited to that data center, so check it has GPU stock first. Then uncomment and set
+# dpo.output_dir=/workspace/runs/<name>:
+# volumes:
+#   /workspace: eug-dpo-runs
+
+secrets:
+  HF_TOKEN: null        # gated models + uploads to the hub repo (needs WRITE access); passed with --secret
+  WANDB_API_KEY: null   # key from https://forge.coreweave.com (NOT wandb.ai)
+
+envs:
+  WANDB_BASE_URL: https://api.forge.coreweave.com
+  WANDB_TAGS: runpod
+  CONFIG: configs/cuda_aya8b.yaml
+  TRAIN_ARGS: ""
+
+setup: |
+  set -euo pipefail
+  command -v curl || (apt-get update && apt-get install -y curl)
+  command -v uv || curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+  mkdir -p data/dpo_pairs
+  ln -sfn ~/eug_data/dpo_pairs_v0 data/dpo_pairs/v0
+  ln -sfn ~/eug_data/eu_guard_v1 data/eu_guard_v1
+  uv sync
+  uv run python -c "import torch; assert torch.cuda.is_available(); print(torch.__version__, torch.cuda.get_device_name())"
+
+run: |
+  set -euo pipefail
+  export PATH="$HOME/.local/bin:$PATH"
+  nvidia-smi
+  gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)
+  mem_mib=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1)
+  export WANDB_TAGS="${WANDB_TAGS},$(echo "$gpu" | tr ' ' '-')"
+  # < 60 GB (the 48 GB cards): one pair per device; gradient accumulation keeps the effective batch at 64.
+  # Given first, so an explicit batch size in TRAIN_ARGS still wins.
+  BS_ARGS=""
+  if [ "$mem_mib" -lt 60000 ]; then
+    BS_ARGS="--set dpo.per_device_train_batch_size=1 dpo.per_device_eval_batch_size=1"
+  fi
+  echo "GPU: $gpu (${mem_mib} MiB) ${BS_ARGS}"
+  # log GPU memory every 30 s, to read off the peak afterwards
+  nvidia-smi --query-gpu=timestamp,memory.used,utilization.gpu --format=csv -l 30 > gpu_mem.csv &
+  if [ "$SKYPILOT_NUM_GPUS_PER_NODE" -gt 1 ]; then
+    uv run accelerate launch --num_processes "$SKYPILOT_NUM_GPUS_PER_NODE" \
+        --config_file configs/accelerate/ddp.yaml -m eug_dpo.train --config "$CONFIG" $BS_ARGS $TRAIN_ARGS
+  else
+    uv run python -m eug_dpo.train --config "$CONFIG" $BS_ARGS $TRAIN_ARGS
+  fi
+  echo "peak GPU memory (MiB): $(tail -n +2 gpu_mem.csv | cut -d, -f2 | tr -dc '0-9\n' | sort -n | tail -1)"

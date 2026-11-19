@@ -1,13 +1,11 @@
-# Lambda Cloud (NVIDIA, CUDA): plain DPO + LoRA on aya-expanse-8b, v0 pairs.
+# NVIDIA/CUDA cloud GPUs (Lambda, Runpod): plain DPO + LoRA on aya-expanse-8b, v0 pairs.
 # Same hyperparameters as configs/lumi_aya8b.yaml. Works on 1 or N GPUs: gradient accumulation is
 # derived from effective_batch_size, so the optimisation is identical either way.
-#   1 GPU : uv run python -m eug_dpo.train --config configs/lambda_aya8b.yaml
+#   1 GPU : uv run python -m eug_dpo.train --config configs/cuda_aya8b.yaml
 #   N GPUs: uv run accelerate launch --num_processes N --config_file configs/accelerate/ddp.yaml \
-#               -m eug_dpo.train --config configs/lambda_aya8b.yaml
-# llama-3.1-8b: --set model.name_or_path=meta-llama/Llama-3.1-8B-Instruct \
-#   data.train=data/dpo_pairs/v0/llama-3.1-8b-instruct/train.jsonl \
-#   data.validation=data/dpo_pairs/v0/llama-3.1-8b-instruct/validation.jsonl dpo.output_dir=runs/llama8b_dpo_v0
-# Pilot first (see README "Running on Lambda"): --set dpo.max_steps=20 dpo.eval_steps=10 ...
+#               -m eug_dpo.train --config configs/cuda_aya8b.yaml
+# llama-3.1-8b-instruct: configs/cuda_llama8b.yaml
+# Pilot first (see README "Running on cloud GPUs"): --set dpo.max_steps=20 dpo.eval_steps=10 ...
 
 model:
   name_or_path: CohereLabs/aya-expanse-8b   # gated: accept the license on HF and set HF_TOKEN

@@ -54,8 +54,20 @@ def parse_value(v: str):
         return v
 
 
+def merge(base: dict, over: dict) -> dict:
+    """Recursive dict merge: `over` wins; nested sections are merged key by key, lists replaced."""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
 def load_config(path: str, overrides: list[str]) -> dict:
+    """YAML config + `--set` overrides. A top-level `base: other.yaml` (relative to this file) is loaded
+    first and this file's values are merged over it."""
     cfg = yaml.safe_load(Path(path).read_text())
+    if base := cfg.pop("base", None):
+        cfg = merge(load_config(str(Path(path).parent / base), []), cfg)
     for ov in overrides:
         key, _, val = ov.partition("=")
         node = cfg
@@ -139,8 +151,9 @@ def resolve_grad_accum(cfg: dict, world_size: int) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", required=True)
-    ap.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE",
-                    help="override config values, e.g. dpo.beta=0.05 lora.r=32")
+    ap.add_argument("--set", nargs="*", action="extend", default=[], metavar="KEY=VALUE",
+                    help="override config values, e.g. dpo.beta=0.05 lora.r=32 (may be repeated; "
+                         "later values win)")
     ap.add_argument("--resume", metavar="last|hub|PATH",
                     help="resume from the newest local checkpoint, the hub repo's last-checkpoint/, or a path")
     a = ap.parse_args()

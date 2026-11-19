@@ -33,7 +33,7 @@ secrets:
 
 envs:
   WANDB_BASE_URL: https://api.forge.coreweave.com
-  CONFIG: configs/lambda_aya8b.yaml
+  CONFIG: configs/cuda_aya8b.yaml
   TRAIN_ARGS: ""
 
 setup: |

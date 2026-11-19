@@ -1,0 +1,18 @@
+# NVIDIA/CUDA cloud GPUs (Lambda, Runpod): plain DPO + LoRA on Llama-3.1-8B-Instruct, v0 pairs.
+# Everything else (hyperparameters, LoRA, logging, hub) comes from cuda_aya8b.yaml, so the two runs
+# stay identical apart from the model, the pairs and the output dir.
+#   1 GPU : uv run python -m eug_dpo.train --config configs/cuda_llama8b.yaml
+#   N GPUs: uv run accelerate launch --num_processes N --config_file configs/accelerate/ddp.yaml \
+#               -m eug_dpo.train --config configs/cuda_llama8b.yaml
+
+base: cuda_aya8b.yaml
+
+model:
+  name_or_path: meta-llama/Llama-3.1-8B-Instruct   # gated: accept the license on HF and set HF_TOKEN
+
+data:
+  train: data/dpo_pairs/v0/llama-3.1-8b-instruct/train.jsonl
+  validation: data/dpo_pairs/v0/llama-3.1-8b-instruct/validation.jsonl
+
+dpo:
+  output_dir: runs/llama8b_dpo_v0

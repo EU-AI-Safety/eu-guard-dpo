@@ -180,3 +180,11 @@ def test_effective_batch_sets_grad_accum():
     assert cfg["dpo"]["gradient_accumulation_steps"] == 4
     with pytest.raises(ValueError):
         resolve_grad_accum(cfg, world_size=3)
+
+
+def test_config_base_is_merged_under_overrides(tmp_path):
+    from eug_dpo.train import load_config
+    (tmp_path / "parent.yaml").write_text("model: {name_or_path: a, dtype: bf16}\ndpo: {beta: 0.1, seed: 1}\n")
+    (tmp_path / "child.yaml").write_text("base: parent.yaml\nmodel: {name_or_path: b}\n")
+    cfg = load_config(str(tmp_path / "child.yaml"), ["dpo.beta=0.2"])
+    assert cfg == {"model": {"name_or_path": "b", "dtype": "bf16"}, "dpo": {"beta": 0.2, "seed": 1}}

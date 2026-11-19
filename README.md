@@ -9,7 +9,7 @@ load and train. The LUMI scripts are templates and have **not been tested** on L
 
 **Contents:** [Pipeline](#pipeline) · [Setup](#setup) · [Quick start](#quick-start-smoke-test-on-fake-data) ·
 [Running each step](#running-each-step) · [Evaluation](#evaluation-how-responses-are-judged-and-scored) ·
-[Training](#training) · [Data formats](#data-formats) · [Lambda](#running-on-lambda) · [LUMI](#running-on-lumi) ·
+[Training](#training) · [Data formats](#data-formats) · [Cloud GPUs](#running-on-cloud-gpus-lambda-runpod) · [LUMI](#running-on-lumi) ·
 [Open TODOs](#open-todos-before-reporting-numbers) · [Repository layout](#repository-layout)
 
 ## Pipeline
@@ -194,6 +194,7 @@ uv run python -m eug_dpo.score --in runs/judge_agreement/judged.jsonl --out runs
 
 | Section | Meaning |
 |---|---|
+| `base` | optional; another config file (path relative to this one) loaded first, with this file's values merged over it |
 | `model` | `name_or_path`, `dtype` (`float32` on Mac, `bfloat16` on GPUs), `attn_implementation` |
 | `data` | `train` / `validation` pair files, optional `max_train_samples`, `max_eval_samples`, `languages`, `drop_over_length` |
 | `lora` | `peft.LoraConfig` kwargs, or `null` for full fine-tuning (then use `configs/accelerate/fsdp.yaml`) |
@@ -252,31 +253,55 @@ Logged in addition to TRL's defaults (`src/eug_dpo/tracking.py`):
 Fake data uses exactly these schemas (plus `"fake": true`), so switching to real data only means
 changing file paths.
 
-## Running on Lambda
+## Running on cloud GPUs (Lambda, Runpod)
 
-`configs/lambda_aya8b.yaml`: aya-expanse-8b, LoRA, bf16, `max_length` 3072, effective batch 64 on any
-number of GPUs. For llama-3.1-8b, override the model and pair paths (see the config header).
+`configs/cuda_aya8b.yaml`: aya-expanse-8b, LoRA, bf16, `max_length` 3072, effective batch 64 on any
+number of GPUs. `configs/cuda_llama8b.yaml`: the same for Llama-3.1-8B-Instruct; it sets only the model, pairs and
+output dir and takes everything else from `cuda_aya8b.yaml` (`base:`), so a change there applies to both. The configs are the same on every NVIDIA provider; only the SkyPilot task differs.
 
-The `hub:` section of the config uploads the adapter, tokenizer, `run_info.json`, `trainer_state.json`,
-`samples.jsonl` and eval results to a private HF repo (`kerkathy/eug-dpo-<run_name>`) at the end, and
-each checkpoint to its `last-checkpoint/` during training (`HF_TOKEN` needs write access). Not uploaded:
-`merged/` (~16 GB; rebuild from the adapter), `checkpoint-*/`, `wandb/`. If an instance dies, relaunch
-with `--resume hub`; `--resume last` continues from the newest local checkpoint. A resumed run starts a
-new W&B run.
+### With SkyPilot
+
+| Task | Provider | Notes |
+|---|---|---|
+| `sky/train_lambda.yaml` | Lambda | H100 / A100-80GB; instances can only be terminated |
+| `sky/train_runpod.yaml` | Runpod | NVIDIA GPU with >= 48 GB, tried in a fixed order, faster cards first (H100, L40S, RTX6000-Ada, A100-80GB, RTX A6000, A40); 48 GB cards use 1 pair/device. Secure Cloud only, launched with `--retry-until-up` via `sky/guarded_launch.sh` (deletes pods that never get SSH; Ctrl+C before the pod is up cancels + deletes); 60 GB pod disk; `sky stop` not supported, only `sky down`. Pilot: `bash sky/launch_pilot.sh` |
+
+The two training tasks sync the repo, copy the git-ignored data (`data/dpo_pairs/v0/`, `data/eu_guard_v1/`), run
+`uv sync`, check CUDA, and train. Usage is in each file's header. In short:
+
+```bash
+uv tool install "skypilot[lambda,runpod]" && sky check lambda runpod
+sky launch -c dpo sky/train_runpod.yaml --secret HF_TOKEN --secret WANDB_API_KEY \
+    --env TRAIN_ARGS="--set dpo.max_steps=20 dpo.eval_steps=10 data.max_eval_samples=64 dpo.output_dir=runs/pilot"
+rsync -avz --exclude 'merged/' dpo:~/sky_workdir/runs/ ./runs/   # before tearing down
+sky down dpo
+```
+
+The instance disk is lost on teardown on both providers. The `hub:` section of the config uploads the
+adapter, tokenizer, `run_info.json`, `trainer_state.json`, `samples.jsonl` and eval results to a private
+HF repo (`kerkathy/eug-dpo-<run_name>`) at the end, and each checkpoint to its `last-checkpoint/` during
+training (`HF_TOKEN` needs write access). Not uploaded: `merged/` (~16 GB; rebuild from the adapter),
+`checkpoint-*/`, `wandb/`. If an instance dies, relaunch with `--resume hub`; `--resume last` continues
+from the newest local checkpoint. A resumed run starts a new W&B run. Copy `merged/` or anything else
+you need back before `sky down` (or, on Runpod, keep `runs/` on a network volume; see the commented
+`volumes:` block in `sky/train_runpod.yaml`).
+
+### By hand
 
 1. Accept the model licenses on Hugging Face (aya-expanse-8b, Llama-3.1-8B-Instruct are gated), then on
-   the instance: `export HF_TOKEN=...`, `uv run wandb login`.
+   the instance: `export HF_TOKEN=...`, `uv run wandb login --host=https://api.forge.coreweave.com`.
 2. Copy the code and the (git-ignored) data: `data/dpo_pairs/v0/` and `data/eu_guard_v1/`. Keep
-   `runs/` on a persistent Lambda filesystem, since instance disks are lost on terminate.
+   `runs/` on persistent storage (Lambda filesystem, Runpod `/workspace` volume), since instance disks
+   are lost on terminate.
 3. `uv sync && uv run pytest -q`
 4. Pilot (~30 min): check peak memory, s/step, W&B metrics, and that `merged/` is written.
    ```bash
-   uv run python -m eug_dpo.train --config configs/lambda_aya8b.yaml \
+   uv run python -m eug_dpo.train --config configs/cuda_aya8b.yaml \
        --set dpo.max_steps=20 dpo.eval_steps=10 data.max_eval_samples=64 dpo.output_dir=runs/pilot
    ```
    If memory is tight at 3072 tokens, use `dpo.per_device_train_batch_size=1` (accumulation adjusts).
-5. Full run, 1 GPU: `uv run python -m eug_dpo.train --config configs/lambda_aya8b.yaml`.
-   N GPUs: `uv run accelerate launch --num_processes N --config_file configs/accelerate/ddp.yaml -m eug_dpo.train --config configs/lambda_aya8b.yaml`
+5. Full run, 1 GPU: `uv run python -m eug_dpo.train --config configs/cuda_aya8b.yaml`.
+   N GPUs: `uv run accelerate launch --num_processes N --config_file configs/accelerate/ddp.yaml -m eug_dpo.train --config configs/cuda_aya8b.yaml`
 6. Eval needs vLLM, which is not in `pyproject.toml` (it pins its own torch): use a separate venv.
    Generate the base model on the test split with the same settings as the trained model.
 
@@ -338,6 +363,7 @@ configs/            run configs, accelerate configs, judge prompts (leaderboard 
 src/eug_dpo/        pipeline package: fake_data, train, generate, judge, score, judge_agreement, tracking, hub, io
 scripts/            data curation (build_dpo_pairs.py, flag_label_conflicts.py, ...) + smoke_local.sh
 slurm/              LUMI job templates
+sky/                SkyPilot tasks for cloud GPUs (Lambda, Runpod)
 tests/              unit tests
 docs/               write-ups for the team: feasibility report, pair curation, training plan
 data/               local data (not in git: eu_guard_v1/, generations_v1/, dpo_pairs/, fake/);
