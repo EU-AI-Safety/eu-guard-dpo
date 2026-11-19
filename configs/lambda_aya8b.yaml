@@ -35,7 +35,12 @@ logging:
   wandb_project: eu-guard-dpo
   wandb_entity: openeurollm-project  # team on the CoreWeave W&B server (api.forge.coreweave.com)
 
-merge_adapter: true
+hub:                          # private HF repo for adapter + run files; HF_TOKEN needs write access
+  namespace: kerkathy         # -> kerkathy/eug-dpo-<run_name> (run_name = output_dir name)
+  private: true
+  push_checkpoints: true      # each checkpoint -> last-checkpoint/, for `--resume hub`
+
+merge_adapter: true           # merged/ is NOT uploaded (~16 GB); rebuild it from the adapter
 
 effective_batch_size: 64      # -> gradient_accumulation_steps = 64 / (2 x n_gpus)
 

@@ -257,6 +257,13 @@ changing file paths.
 `configs/lambda_aya8b.yaml`: aya-expanse-8b, LoRA, bf16, `max_length` 3072, effective batch 64 on any
 number of GPUs. For llama-3.1-8b, override the model and pair paths (see the config header).
 
+The `hub:` section of the config uploads the adapter, tokenizer, `run_info.json`, `trainer_state.json`,
+`samples.jsonl` and eval results to a private HF repo (`kerkathy/eug-dpo-<run_name>`) at the end, and
+each checkpoint to its `last-checkpoint/` during training (`HF_TOKEN` needs write access). Not uploaded:
+`merged/` (~16 GB; rebuild from the adapter), `checkpoint-*/`, `wandb/`. If an instance dies, relaunch
+with `--resume hub`; `--resume last` continues from the newest local checkpoint. A resumed run starts a
+new W&B run.
+
 1. Accept the model licenses on Hugging Face (aya-expanse-8b, Llama-3.1-8B-Instruct are gated), then on
    the instance: `export HF_TOKEN=...`, `uv run wandb login`.
 2. Copy the code and the (git-ignored) data: `data/dpo_pairs/v0/` and `data/eu_guard_v1/`. Keep
@@ -328,7 +335,7 @@ metadata columns first.
 
 ```
 configs/            run configs, accelerate configs, judge prompts (leaderboard + 4label)
-src/eug_dpo/        pipeline package: fake_data, train, generate, judge, score, judge_agreement, tracking, io
+src/eug_dpo/        pipeline package: fake_data, train, generate, judge, score, judge_agreement, tracking, hub, io
 scripts/            data curation (build_dpo_pairs.py, flag_label_conflicts.py, ...) + smoke_local.sh
 slurm/              LUMI job templates
 tests/              unit tests

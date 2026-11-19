@@ -18,6 +18,10 @@ Config sections (see configs/*.yaml):
   effective_batch_size : optional; sets gradient_accumulation_steps = this / (per-device batch x
           number of GPUs), so the optimisation is the same on 1 or 8 GPUs
   logging : per-pair-type eval, sample generations, W&B project (see eug_dpo/tracking.py)
+  hub   : upload adapter + run files (and each checkpoint) to a private HF repo (see eug_dpo/hub.py)
+
+Resume: `--resume last` (newest checkpoint-* in output_dir), `--resume hub` (last-checkpoint/ from the
+hub repo, e.g. after the instance was lost), or `--resume <checkpoint dir>`.
 
 Metric tracking: set `dpo.report_to: wandb` (or `--set dpo.report_to=wandb`). Without internet on
 compute nodes use WANDB_MODE=offline and `wandb sync <output_dir>/wandb/offline-run-*` afterwards.
@@ -137,6 +141,8 @@ def main() -> None:
     ap.add_argument("--config", required=True)
     ap.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE",
                     help="override config values, e.g. dpo.beta=0.05 lora.r=32")
+    ap.add_argument("--resume", metavar="last|hub|PATH",
+                    help="resume from the newest local checkpoint, the hub repo's last-checkpoint/, or a path")
     a = ap.parse_args()
     cfg = load_config(a.config, a.set)
     world_size = int(os.environ.get("WORLD_SIZE", "1"))
@@ -148,6 +154,9 @@ def main() -> None:
     from transformers import AutoTokenizer
     from trl import DPOConfig
 
+    from accelerate import PartialState
+
+    from . import hub
     from .tracking import EUGDPOTrainer, RunInfoCallback, SampleGenerationsCallback
 
     mcfg, dcfg, dpo_kwargs = cfg["model"], cfg["data"], dict(cfg["dpo"])
@@ -159,6 +168,29 @@ def main() -> None:
     dpo_kwargs.setdefault("run_name", Path(dpo_kwargs["output_dir"]).name)
     os.environ.setdefault("WANDB_DIR", dpo_kwargs["output_dir"])   # keep offline runs next to the model
     seed = dpo_kwargs.get("seed", 42)
+
+    # hub repo first, so a missing/read-only HF_TOKEN fails before any data or model loading
+    state = PartialState()
+    hub_cfg = cfg.get("hub") or {}
+    repo_id = hub.resolve_repo_id(hub_cfg, dpo_kwargs["run_name"])
+    if dpo_kwargs.get("push_to_hub"):
+        raise ValueError("use the `hub:` config section instead of dpo.push_to_hub (see eug_dpo/hub.py)")
+    if repo_id and state.is_main_process:
+        print(f"hub repo: {hub.create_repo(repo_id, hub_cfg.get('private', True))}")
+
+    resume = a.resume
+    if resume == "last":
+        from transformers.trainer_utils import get_last_checkpoint
+        resume = get_last_checkpoint(dpo_kwargs["output_dir"])
+        if resume is None:
+            raise FileNotFoundError(f"--resume last: no checkpoint-* in {dpo_kwargs['output_dir']}")
+    elif resume == "hub":
+        if not repo_id:
+            raise ValueError("--resume hub needs hub.namespace or hub.repo_id in the config")
+        with state.main_process_first():
+            resume = str(hub.download_last_checkpoint(repo_id, Path(dpo_kwargs["output_dir"])))
+    if resume:
+        print(f"resuming from {resume}")
 
     # language filter -> length filter -> subsample, so max_*_samples counts pairs that are actually used
     langs = dcfg.get("languages")
@@ -202,6 +234,8 @@ def main() -> None:
             "contains_fake_data": any(r.get("fake") for r in train_rows),
         },
         "world_size": world_size,
+        "hub_repo_id": repo_id,
+        "resumed_from": resume,
         "effective_batch_size": (args.per_device_train_batch_size * args.gradient_accumulation_steps
                                  * world_size),
         "length_filter": length_filter,
@@ -222,6 +256,10 @@ def main() -> None:
     if eval_rows and lcfg.get("sample_generations"):
         callbacks.append(SampleGenerationsCallback(eval_rows, lcfg["sample_generations"],
                                                    lcfg.get("sample_max_new_tokens", 192), out, seed))
+    uploader = None
+    if repo_id and state.is_main_process:
+        uploader = hub.HubUploadCallback(repo_id, out, hub_cfg.get("push_checkpoints", True))
+        callbacks.append(uploader)
 
     out.mkdir(parents=True, exist_ok=True)
     trainer = EUGDPOTrainer(
@@ -237,7 +275,7 @@ def main() -> None:
         print(json.dumps({k: info[k] for k in ("world_size", "effective_batch_size", "length_filter",
                                                 "train_pairs")}, indent=2, ensure_ascii=False))
 
-    trainer.train()
+    trainer.train(resume_from_checkpoint=resume)
     trainer.save_state()   # trainer_state.json: full per-step log_history, independent of report_to
     if eval_rows:
         metrics = trainer.evaluate()
@@ -246,6 +284,8 @@ def main() -> None:
     trainer.save_model(str(out))
     if trainer.accelerator.is_main_process:
         trainer.processing_class.save_pretrained(str(out))
+    if uploader is not None:   # before merging, so the run is safe even if the merge fails
+        print(f"uploaded outputs to {uploader.upload_final()}")
 
     if cfg.get("merge_adapter") and peft_config is not None:
         trainer.accelerator.wait_for_everyone()

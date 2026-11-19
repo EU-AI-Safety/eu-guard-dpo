@@ -5,6 +5,8 @@
 #         --env TRAIN_ARGS="--set dpo.max_steps=20 dpo.eval_steps=10 data.max_eval_samples=64 dpo.output_dir=runs/pilot"
 #   Full run on an existing cluster (skips provisioning + setup):
 #     sky exec dpo sky/train_lambda.yaml --secret HF_TOKEN --secret WANDB_API_KEY
+#   Adapter + run files are uploaded to the private hub repo (`hub:` in the config); after losing the
+#   instance, relaunch with TRAIN_ARGS="--resume hub" to continue from the last uploaded checkpoint.
 #   Copy results back, then tear down (Lambda cannot stop instances, only terminate):
 #     rsync -avz --exclude 'merged/' dpo:~/sky_workdir/runs/ ./runs/
 #     sky down dpo
@@ -26,7 +28,7 @@ file_mounts:
   ~/eug_data/eu_guard_v1: ./data/eu_guard_v1
 
 secrets:
-  HF_TOKEN: null        # gated models (aya-expanse-8b, Llama-3.1); passed with --secret
+  HF_TOKEN: null        # gated models + uploads to the hub repo (needs WRITE access); passed with --secret
   WANDB_API_KEY: null   # key from https://forge.coreweave.com (NOT wandb.ai)
 
 envs:
