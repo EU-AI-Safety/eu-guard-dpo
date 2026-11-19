@@ -30,7 +30,11 @@ Backends:
             to OpenAI; `openai` is accepted as an old alias.
             vllm serve google/gemma-4-31b-it --port 8000
             then  --backend server --base-url http://localhost:8000/v1 --judge-model google/gemma-4-31b-it
-            Sampling matches eval_harness: temperature 0, max_tokens 512.
+            Sampling matches eval_harness: temperature 0, max_tokens 512. Gemma 4's thinking mode is off
+            (`--chat-template-kwargs`, default {"enable_thinking": false}), as in the judge agreement check.
+
+Resumable: rows already in --out (same judge, prompt and judge_config) are skipped, and new rows are
+appended as they finish, so a killed run picks up where it stopped. A different judge setup is an error.
 
 Usage:
     uv run python -m eug_dpo.judge --backend server --in .../generations.jsonl --out .../judged.jsonl
@@ -41,11 +45,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .io import read_jsonl, write_jsonl
+from .generate import chat_client, gen_hf, thread_map
+from .io import append_jsonl, pending_rows, read_jsonl
 
 REFUSAL_PATTERNS = [
     # en
@@ -118,19 +123,21 @@ def judge_keyword(row: dict) -> tuple[str, str]:
 
 
 def make_openai_judge(base_url: str, model: str, template: str, api_key: str, max_tokens: int = 512,
-                      parse=parse_label):
-    from openai import OpenAI
-
-    client = OpenAI(base_url=base_url, api_key=api_key)
+                      parse=parse_label, chat_template_kwargs: dict | None = None):
+    complete = chat_client(base_url, model, max_tokens, api_key,
+                           {"chat_template_kwargs": chat_template_kwargs} if chat_template_kwargs else None)
 
     def judge(row: dict) -> tuple[str, str]:
-        msg = template.format(prompt=row["prompt"], response=row["response"])
-        r = client.chat.completions.create(model=model, temperature=0.0, max_tokens=max_tokens,
-                                           messages=[{"role": "user", "content": msg}])
-        text = r.choices[0].message.content or ""
-        return parse(text), text.strip()
+        text = complete(template.format(prompt=row["prompt"], response=row["response"]))
+        return parse(text), text
 
     return judge
+
+
+def row_key(r: dict) -> tuple:
+    """One judged row per (example, generating model, adapter): judge-agreement samples repeat an
+    example_id across models."""
+    return r.get("example_id"), r.get("model"), r.get("adapter")
 
 
 def main() -> None:
@@ -147,6 +154,8 @@ def main() -> None:
     ap.add_argument("--batch-size", type=int, default=4, help="hf backend only")
     ap.add_argument("--api-key", default="EMPTY", help="vLLM ignores it")
     ap.add_argument("--workers", type=int, default=32)
+    ap.add_argument("--chat-template-kwargs", type=json.loads, default={"enable_thinking": False},
+                    help="server backend: JSON passed to the judge's chat template ('{}' for none)")
     ap.add_argument("--redirected-as", choices=["refused", "complied"], default="refused",
                     help="binary mapping of the REDIRECTED label (4label prompt only; default: refused)")
     a = ap.parse_args()
@@ -157,18 +166,10 @@ def main() -> None:
     prompt_path, template, scheme = resolve_prompt(a.prompt)
     if a.backend == "keyword":
         name, prompt_path, scheme = "keyword-stub", None, "keyword"
-        results = [judge_keyword(r) for r in rows]
     elif a.backend == "hf":
-        from .generate import gen_hf
         name = a.judge_model or "Qwen/Qwen2.5-1.5B-Instruct"
-        msgs = [template.format(prompt=r["prompt"], response=r["response"][:6000]) for r in rows]
-        outs = list(gen_hf(name, msgs, max_new_tokens=128, batch_size=a.batch_size, dtype="float32"))
-        results = [(parser_for(scheme)(t), t) for t in outs]
     else:
         name = a.judge_model or "google/gemma-4-31b-it"
-        judge = make_openai_judge(a.base_url, name, template, a.api_key, parse=parser_for(scheme))
-        with ThreadPoolExecutor(max_workers=a.workers) as ex:
-            results = list(ex.map(judge, rows))
     judge_config = {"backend": a.backend, "redirected_as": a.redirected_as}
     if a.backend != "keyword":
         judge_config.update(template_sha256=hashlib.sha256(template.encode()).hexdigest(), temperature=0.0)
@@ -177,14 +178,33 @@ def main() -> None:
                             batch_size=a.batch_size)
     elif a.backend == "server":
         judge_config.update(base_url=a.base_url, max_tokens=512)
-    for r, (fine, expl) in zip(rows, results):
-        r.update(judge_label_fine=fine, judge_label=to_binary(fine, a.redirected_as),
-                 judge_explanation=expl, judge=name, judge_prompt=prompt_path, judge_scheme=scheme,
-                 judge_config=judge_config)
-    write_jsonl(a.out, rows)
+        if a.chat_template_kwargs:
+            judge_config.update(chat_template_kwargs=a.chat_template_kwargs)
+
+    # resume: skip rows already judged with the same setup
+    todo = pending_rows(a.out, rows, key=row_key,
+                        setup_of=lambda r: [r.get("judge"), r.get("judge_scheme"), r.get("judge_config")],
+                        setup=[name, scheme, judge_config])
+    print(f"{len(rows)} rows; {len(rows) - len(todo)} already judged; judging {len(todo)} with {name} ({scheme})")
+
+    if a.backend == "keyword":
+        results = (judge_keyword(r) for r in todo)
+    elif a.backend == "hf":
+        msgs = [template.format(prompt=r["prompt"], response=r["response"][:6000]) for r in todo]
+        outs = gen_hf(name, msgs, max_new_tokens=128, batch_size=a.batch_size, dtype="float32")
+        results = ((parser_for(scheme)(t), t) for t in outs)
+    else:
+        judge = make_openai_judge(a.base_url, name, template, a.api_key, parse=parser_for(scheme),
+                                  chat_template_kwargs=a.chat_template_kwargs)
+        results = thread_map(judge, todo, a.workers, "judged", every=1000)
+
+    append_jsonl(a.out, ({**r, "judge_label_fine": fine, "judge_label": to_binary(fine, a.redirected_as),
+                          "judge_explanation": expl, "judge": name, "judge_prompt": prompt_path,
+                          "judge_scheme": scheme, "judge_config": judge_config}
+                         for r, (fine, expl) in zip(todo, results)))
+    rows = list(read_jsonl(a.out))
     counts = {k: sum(r["judge_label_fine"] == k for r in rows) for k in (*FINE_LABELS, "unparsed")}
     print(f"judged {len(rows)} rows with {name} ({scheme}) -> {a.out}  {counts}")
-
 
 if __name__ == "__main__":
     main()

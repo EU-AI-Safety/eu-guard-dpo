@@ -265,6 +265,7 @@ output dir and takes everything else from `cuda_aya8b.yaml` (`base:`), so a chan
 |---|---|---|
 | `sky/train_lambda.yaml` | Lambda | H100 / A100-80GB; instances can only be terminated |
 | `sky/train_runpod.yaml` | Runpod | NVIDIA GPU with >= 48 GB, tried in a fixed order, faster cards first (H100, L40S, RTX6000-Ada, A100-80GB, RTX A6000, A40); 48 GB cards use 1 pair/device. Secure Cloud only, launched with `--retry-until-up` via `sky/guarded_launch.sh` (deletes pods that never get SSH; Ctrl+C before the pod is up cancels + deletes); 60 GB pod disk; `sky stop` not supported, only `sky down`. Pilot: `bash sky/launch_pilot.sh` |
+| `sky/eval_runpod.yaml` | Runpod | test-split eval of one adapter vs its base model (`scripts/eval_pipeline.sh`), one NVIDIA GPU with >= 80 GB, 150 GB pod disk. See "Test-split eval on Runpod" below |
 
 The two training tasks sync the repo, copy the git-ignored data (`data/dpo_pairs/v0/`, `data/eu_guard_v1/`), run
 `uv sync`, check CUDA, and train. Usage is in each file's header. In short:
@@ -286,6 +287,32 @@ from the newest local checkpoint. A resumed run starts a new W&B run. Copy `merg
 you need back before `sky down` (or, on Runpod, keep `runs/` on a network volume; see the commented
 `volumes:` block in `sky/train_runpod.yaml`).
 
+### Test-split eval on Runpod
+
+`scripts/eval_pipeline.sh` runs generate -> judge -> score for one DPO adapter and its base model on a
+single 80 GB GPU, with vLLM installed as a separate uv tool (it pins its own torch):
+
+1. Serve the base model with the adapter as LoRA module `dpo` (no merged model needed) and generate the
+   test split for both at once, greedy, max 1024 new tokens, from the same server
+   (`generate --backend server`). The judge weights download in the background meanwhile.
+2. Serve gemma-4-31B-it (bf16, thinking off) and judge, all passes at once: the judge agreement check on 600 validation rows
+   with leaderboard labels (`data/judge_agreement/generations.jsonl`, built with
+   `uv run python -m eug_dpo.judge_agreement --n 600 --out data/judge_agreement/generations.jsonl`), then
+   both models with the leaderboard prompt and the 4-label prompt.
+3. Score the base model, and DPO vs base.
+
+Each generations/judged file goes to the adapter's hub repo under `eval/test/` (`eval/pilot/` with
+`LIMIT`) as soon as it is finished, and everything except the adapter weights at the end. `generate` and
+`judge` resume from partial files, and a relaunch downloads `eval/test/` first, so a lost pod costs only
+the files still in progress.
+
+```bash
+bash sky/guarded_launch.sh eval-aya sky/eval_runpod.yaml --secret HF_TOKEN --env LIMIT=200 \
+    --down --retry-until-up                                                              # pilot
+bash sky/guarded_launch.sh eval-aya sky/eval_runpod.yaml --secret HF_TOKEN --down --retry-until-up
+# llama: --env BASE_MODEL=meta-llama/Llama-3.1-8B-Instruct --env ADAPTER_REPO=kerkathy/eug-dpo-llama8b_dpo_v0
+```
+
 ### By hand
 
 1. Accept the model licenses on Hugging Face (aya-expanse-8b, Llama-3.1-8B-Instruct are gated), then on
@@ -302,8 +329,8 @@ you need back before `sky down` (or, on Runpod, keep `runs/` on a network volume
    If memory is tight at 3072 tokens, use `dpo.per_device_train_batch_size=1` (accumulation adjusts).
 5. Full run, 1 GPU: `uv run python -m eug_dpo.train --config configs/cuda_aya8b.yaml`.
    N GPUs: `uv run accelerate launch --num_processes N --config_file configs/accelerate/ddp.yaml -m eug_dpo.train --config configs/cuda_aya8b.yaml`
-6. Eval needs vLLM, which is not in `pyproject.toml` (it pins its own torch): use a separate venv.
-   Generate the base model on the test split with the same settings as the trained model.
+6. Eval: `scripts/eval_pipeline.sh` (see "Test-split eval on Runpod"); it installs vLLM with
+   `uv tool install vllm` because vLLM is not in `pyproject.toml` (it pins its own torch).
 
 ## Running on LUMI
 

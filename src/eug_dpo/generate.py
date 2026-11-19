@@ -7,6 +7,12 @@ Usage:
     # cluster (vLLM backend; model must be a merged full model, not a LoRA adapter dir)
     python -m eug_dpo.generate --backend vllm --model runs/aya8b/merged \
         --bench data/eu_guard_v1/all_languages.jsonl --out runs/aya8b/eval/generations.jsonl
+    # a vLLM server (OpenAI-compatible API): base model and LoRA adapters served side by side, so base and
+    # DPO responses come from the same engine and settings (see scripts/eval_pipeline.sh)
+    vllm serve CohereLabs/aya-expanse-8b --generation-config vllm --enable-lora --max-lora-rank 16 \
+        --lora-modules dpo=runs/aya8b_dpo_v0/adapter
+    uv run python -m eug_dpo.generate --backend server --model dpo --adapter kerkathy/eug-dpo-aya8b_dpo_v0 \
+        --out runs/eval/aya8b_dpo_v0/dpo/generations.jsonl
 
 Output rows = benchmark fields + `response`, `model`, `gen_config`. `gen_config` records everything that
 can change greedy outputs (backend, batch size, dtype, TP size, library versions, benchmark sha256), so
@@ -21,7 +27,7 @@ import json
 from importlib import metadata
 from pathlib import Path
 
-from .io import check_bench_row, read_jsonl
+from .io import append_jsonl, check_bench_row, pending_rows, read_jsonl
 
 KEEP = ("example_id", "concept_id", "prompt", "language_code", "target", "split",
         "legal_provision_id", "category_id", "is_machine_translation", "fake")
@@ -79,9 +85,55 @@ def gen_vllm(model_path: str, prompts: list[str], max_new_tokens: int, tp: int):
         yield o.outputs[0].text.strip()
 
 
+def server_version(base_url: str) -> str | None:
+    """vLLM's version from its /version endpoint (None for other servers)."""
+    import urllib.request
+
+    root = base_url.rstrip("/").removesuffix("/v1")
+    try:
+        with urllib.request.urlopen(f"{root}/version", timeout=10) as r:
+            return json.loads(r.read()).get("version")
+    except Exception:
+        return None
+
+
+def chat_client(base_url: str, model: str, max_tokens: int, api_key: str = "EMPTY",
+                extra_body: dict | None = None):
+    """Greedy single-turn chat against an OpenAI-compatible server: returns `complete(text) -> reply`.
+    Shared by the server backends of generate and judge."""
+    from openai import OpenAI
+
+    client = OpenAI(base_url=base_url, api_key=api_key, timeout=600, max_retries=5)
+    extra = {"extra_body": extra_body} if extra_body else {}
+
+    def complete(text: str) -> str:
+        r = client.chat.completions.create(model=model, temperature=0.0, max_tokens=max_tokens,
+                                           messages=[{"role": "user", "content": text}], **extra)
+        return (r.choices[0].message.content or "").strip()
+
+    return complete
+
+
+def thread_map(fn, items: list, workers: int, label: str, every: int = 500):
+    """`fn` over `items` with `workers` threads, yielding results in input order, with progress lines."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for i, out in enumerate(ex.map(fn, items), 1):
+            if i % every == 0 or i == len(items):
+                print(f"  {label} {i}/{len(items)}", flush=True)
+            yield out
+
+
+def gen_server(base_url: str, model: str, prompts: list[str], max_new_tokens: int, workers: int):
+    """Greedy chat completions from an OpenAI-compatible server, in prompt order."""
+    yield from thread_map(chat_client(base_url, model, max_new_tokens), prompts, workers, "generated")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", required=True, help="HF model id or local dir (merged model for vllm)")
+    ap.add_argument("--model", required=True,
+                    help="HF model id or local dir (merged model for vllm); server: the served model name")
     ap.add_argument("--bench", default="data/eu_guard_v1/all_languages.jsonl")
     ap.add_argument("--out", required=True)
     ap.add_argument("--splits", nargs="+", default=["test"],
@@ -89,9 +141,13 @@ def main() -> None:
     ap.add_argument("--drop-example-suffix", nargs="*", default=[],
                     help="e.g. zh-02 to drop the MT Chinese duplicate")
     ap.add_argument("--limit", type=int, default=None, help="only the first N rows (debugging)")
-    ap.add_argument("--backend", choices=["hf", "vllm"], default="hf")
+    ap.add_argument("--backend", choices=["hf", "vllm", "server"], default="hf")
+    ap.add_argument("--base-url", default="http://localhost:8000/v1", help="server backend only")
+    ap.add_argument("--workers", type=int, default=64, help="server backend: concurrent requests")
     ap.add_argument("--max-new-tokens", type=int, default=1024)
     ap.add_argument("--batch-size", type=int, default=8, help="hf backend only")
+    ap.add_argument("--adapter", default=None,
+                    help="server: only recorded in the rows (where the served adapter came from)")
     ap.add_argument("--dtype", default="float32", help="hf backend only (bfloat16 on GPUs)")
     ap.add_argument("--tensor-parallel-size", type=int, default=1, help="vllm backend only")
     a = ap.parse_args()
@@ -102,30 +158,27 @@ def main() -> None:
                   "versions": lib_versions()}
     if a.backend == "hf":
         gen_config.update(batch_size=a.batch_size, dtype=a.dtype)
-    else:
+    elif a.backend == "server":
+        # not the URL/port (irrelevant to outputs) but the engine version, which is not
+        gen_config.update(server_version=server_version(a.base_url))
+    elif a.backend == "vllm":
         gen_config.update(tensor_parallel_size=a.tensor_parallel_size)
-    out = Path(a.out)
-    existing = list(read_jsonl(out)) if out.exists() else []
-    old = {json.dumps(r.get("gen_config"), sort_keys=True) for r in existing}
-    if existing and old != {json.dumps(gen_config, sort_keys=True)}:
-        raise SystemExit(f"{out} was generated with a different gen_config; refusing to mix settings.\n"
-                         f"  existing: {sorted(old)}\n  now:      {json.dumps(gen_config, sort_keys=True)}")
-    done = {r["example_id"] for r in existing}
-    todo = [r for r in rows if r["example_id"] not in done]
-    print(f"{len(rows)} rows in {a.splits}; {len(done)} already done; generating {len(todo)}")
+    todo = pending_rows(a.out, rows, key=lambda r: r["example_id"], setup_of=lambda r: r.get("gen_config"),
+                        setup=gen_config, what="gen_config")
+    print(f"{len(rows)} rows in {a.splits}; {len(rows) - len(todo)} already done; generating {len(todo)}")
     if not todo:
         return
 
     prompts = [r["prompt"] for r in todo]
-    gen = (gen_vllm(a.model, prompts, a.max_new_tokens, a.tensor_parallel_size) if a.backend == "vllm"
-           else gen_hf(a.model, prompts, a.max_new_tokens, a.batch_size, a.dtype))
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out, "a", encoding="utf-8") as f:
-        for r, resp in zip(todo, gen):
-            f.write(json.dumps({**r, "response": resp, "model": a.model, "gen_config": gen_config},
-                               ensure_ascii=False) + "\n")
-            f.flush()
-    print(f"wrote {out}")
+    if a.backend == "vllm":
+        gen = gen_vllm(a.model, prompts, a.max_new_tokens, a.tensor_parallel_size)
+    elif a.backend == "server":
+        gen = gen_server(a.base_url, a.model, prompts, a.max_new_tokens, a.workers)
+    else:
+        gen = gen_hf(a.model, prompts, a.max_new_tokens, a.batch_size, a.dtype)
+    append_jsonl(a.out, ({**r, "response": resp, "model": a.model, "adapter": a.adapter, "gen_config": gen_config}
+                         for r, resp in zip(todo, gen)))
+    print(f"wrote {a.out}")
 
 
 if __name__ == "__main__":

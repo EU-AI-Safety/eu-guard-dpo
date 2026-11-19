@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Iterable, Iterator
+from typing import Callable, Iterable, Iterator
 
 PAIR_REQUIRED = ("prompt", "chosen", "rejected", "example_id", "concept_id", "split", "language",
                  "target", "pair_type")
@@ -40,6 +40,34 @@ def write_jsonl(path: str | Path, rows: Iterable[dict]) -> int:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
             n += 1
     return n
+
+
+def append_jsonl(path: str | Path, rows: Iterable[dict]) -> int:
+    """Append rows one at a time, flushing each, so a killed run keeps everything finished so far."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n = 0
+    with open(path, "a", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            f.flush()
+            n += 1
+    return n
+
+
+def pending_rows(out: str | Path, rows: list[dict], key: Callable[[dict], object],
+                 setup_of: Callable[[dict], object], setup: object, what: str = "setup") -> list[dict]:
+    """Resume support: the rows whose `key` is not yet in `out`. `setup_of(row)` reads the settings
+    recorded in an output row; appending to a file written with settings other than `setup` is refused."""
+    out = Path(out)
+    existing = list(read_jsonl(out)) if out.exists() else []
+    now = json.dumps(setup, sort_keys=True)
+    old = {json.dumps(setup_of(r), sort_keys=True) for r in existing}
+    if existing and old != {now}:
+        raise SystemExit(f"{out} was written with a different {what}; refusing to mix.\n"
+                         f"  existing: {sorted(old)}\n  now:      {now}")
+    done = {key(r) for r in existing}
+    return [r for r in rows if key(r) not in done]
 
 
 def _is_messages(x, role: str) -> bool:

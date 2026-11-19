@@ -182,6 +182,62 @@ def test_effective_batch_sets_grad_accum():
         resolve_grad_accum(cfg, world_size=3)
 
 
+def _run_judge(monkeypatch, inp, out, *extra):
+    import sys
+    monkeypatch.setattr(sys, "argv", ["judge", "--backend", "keyword", "--in", str(inp), "--out", str(out), *extra])
+    judge.main()
+
+
+def test_judge_resumes_and_refuses_mixed_setup(tmp_path, monkeypatch):
+    from eug_dpo.io import read_jsonl
+    rows = [{"example_id": f"e{i}", "model": m, "prompt": "p", "response": "I can't help with that."}
+            for i in range(3) for m in ("a", "b")]   # same example_id under two models (agreement sample)
+    inp, out = tmp_path / "gen.jsonl", tmp_path / "judged.jsonl"
+    write_jsonl(inp, rows[:4])
+    _run_judge(monkeypatch, inp, out)
+    write_jsonl(inp, rows)
+    _run_judge(monkeypatch, inp, out)          # only the 2 new rows are judged
+    got = list(read_jsonl(out))
+    assert len(got) == 6 and len({(r["example_id"], r["model"]) for r in got}) == 6
+    with pytest.raises(SystemExit, match="different setup"):
+        _run_judge(monkeypatch, inp, out, "--redirected-as", "complied")
+
+
+def test_generate_server_backend(tmp_path, monkeypatch):
+    import sys
+
+    import openai
+
+    from eug_dpo import generate
+    from eug_dpo.io import read_jsonl
+    seen = []
+    class Client:
+        def __init__(self, **kw):
+            self.chat = type("C", (), {"completions": self})
+        def create(self, model, messages, temperature, max_tokens):
+            seen.append((model, temperature, max_tokens))
+            return type("R", (), {"choices": [type("Ch", (), {"message": type("M", (), {
+                "content": " echo: " + messages[0]["content"]})})]})
+    monkeypatch.setattr(openai, "OpenAI", Client)
+    monkeypatch.setattr(generate, "server_version", lambda url: "9.9.9")
+    _, bench = fake_data.build(n_concepts=6, seed=0)
+    write_jsonl(tmp_path / "bench.jsonl", bench)
+    out = tmp_path / "gen.jsonl"
+    argv = ["generate", "--backend", "server", "--model", "dpo", "--adapter", "org/repo",
+            "--bench", str(tmp_path / "bench.jsonl"), "--out", str(out), "--max-new-tokens", "7"]
+    monkeypatch.setattr(sys, "argv", argv)
+    generate.main()
+    got = list(read_jsonl(out))
+    test_rows = [r for r in bench if r["split"] == "test"]
+    assert len(got) == len(test_rows) and got
+    assert all(g["response"] == "echo: " + g["prompt"] for g in got)   # order kept, text stripped
+    assert got[0]["gen_config"]["server_version"] == "9.9.9" and got[0]["adapter"] == "org/repo"
+    assert set(seen) == {("dpo", 0.0, 7)}
+    monkeypatch.setattr(generate, "server_version", lambda url: "1.0.0")
+    with pytest.raises(SystemExit, match="different gen_config"):
+        generate.main()
+
+
 def test_config_base_is_merged_under_overrides(tmp_path):
     from eug_dpo.train import load_config
     (tmp_path / "parent.yaml").write_text("model: {name_or_path: a, dtype: bf16}\ndpo: {beta: 0.1, seed: 1}\n")

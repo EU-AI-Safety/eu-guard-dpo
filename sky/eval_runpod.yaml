@@ -1,0 +1,65 @@
+# SkyPilot task: test-split eval (generate -> judge -> score) of one DPO adapter vs its base model on
+# Runpod, via scripts/eval_pipeline.sh. One 80 GB+ GPU: the judge (gemma-4-31B-it, bf16) needs ~62 GB.
+#
+#   Pilot (first 200 test rows, results under eval/pilot/ in the adapter repo):
+#     bash sky/guarded_launch.sh eval-aya sky/eval_runpod.yaml --secret HF_TOKEN --env LIMIT=200 \
+#         --down --retry-until-up
+#   Full run:
+#     bash sky/guarded_launch.sh eval-aya sky/eval_runpod.yaml --secret HF_TOKEN --down --retry-until-up
+#   Another adapter: --env BASE_MODEL=meta-llama/Llama-3.1-8B-Instruct --env ADAPTER_REPO=kerkathy/eug-dpo-llama8b_dpo_v0
+#
+# Results are uploaded to <ADAPTER_REPO>/eval/test/ after every step; relaunching after a lost pod resumes
+# from there. HF_TOKEN needs write access and accepted licenses for the base model and the judge.
+
+name: eug-eval
+
+resources:
+  infra: runpod
+  # vLLM venv (~10 GB) + project venv (~10 GB) + judge weights (~62 GB) + 8B base (~16 GB)
+  disk_size: 150
+  # Rough time for one adapter (estimate, not measured): generation ~0.5 h, judging 4 x 12.7k rows +
+  # 600 agreement rows ~2-3 h on an H100. RTXPRO6000: see the note in sky/train_runpod.yaml.
+  # Preferred GPUs, tried in this order. Judging (the 31B judge, ~50k requests) dominates the time; an H100
+  # is roughly 2x an A100 there at 1.6x the price, so it goes first. Prices: Runpod Secure, Nov 19.
+  ordered:
+    # - accelerators: H100:1            # 80 GB, $2.89/h
+    - accelerators: H100-NVL:1        # 94 GB, $3.19/h
+    - accelerators: A100-80GB:1       # 80 GB, $1.79/h
+    - accelerators: A100-80GB-SXM:1   # 80 GB, $1.79/h
+    - accelerators: RTXPRO6000:1      # 96 GB, $2.49/h
+    - accelerators: H100-SXM:1        # 80 GB, $3.99/h
+  # Previous setting (cheapest in-stock first, any NVIDIA card >= 80 GB); to revert, uncomment and
+  # remove the `ordered:` block above:
+  # any_of:
+  #   - accelerators: "NVIDIA:80GB+"
+  #   - accelerators: RTXPRO6000:1
+
+workdir: .
+
+file_mounts:
+  ~/eug_data/eu_guard_v1: ./data/eu_guard_v1
+  ~/eug_data/judge_agreement: ./data/judge_agreement   # 600 validation rows with leaderboard labels
+
+secrets:
+  HF_TOKEN: null
+
+envs:
+  BASE_MODEL: CohereLabs/aya-expanse-8b
+  ADAPTER_REPO: kerkathy/eug-dpo-aya8b_dpo_v0
+  JUDGE_MODEL: google/gemma-4-31b-it
+  LIMIT: ""
+
+setup: |
+  set -euo pipefail
+  command -v curl || (apt-get update && apt-get install -y curl)
+  command -v uv || curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+  mkdir -p data
+  ln -sfn ~/eug_data/eu_guard_v1 data/eu_guard_v1
+  ln -sfn ~/eug_data/judge_agreement data/judge_agreement
+  uv sync   # vLLM is installed by scripts/eval_pipeline.sh (VLLM_SPEC)
+
+run: |
+  set -euo pipefail
+  nvidia-smi
+  bash scripts/eval_pipeline.sh
