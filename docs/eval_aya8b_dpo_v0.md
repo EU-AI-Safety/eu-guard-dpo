@@ -140,13 +140,10 @@ machine-translated low-resource prompts) rather than more of the same training.
 
 </details>
 
-## Not included yet
+## Follow-ups
 
-- **4-label breakdown.** The second judge pass (complied / redirected / refused / invalid) is still
-  running. It will show how much of the remaining FCR is real compliance versus redirects that the
-  leaderboard prompt counts as complied.
-- **llama-3.1-8b + DPO v0.** Training is finishing; the test-split evaluation comes next. These plots and tables take several
-  models at once (see below).
+- **4-label breakdown.** Done; the numbers are in the [DPO v0 summary](eval_dpo_v0_summary.md), next to Llama.
+- **llama-3.1-8b + DPO v0.** Done, see [eval_llama8b_dpo_v0.md](eval_llama8b_dpo_v0.md).
 
 ## Reproduce
 

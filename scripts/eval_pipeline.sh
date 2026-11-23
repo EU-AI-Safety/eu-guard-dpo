@@ -50,7 +50,7 @@ upload() {  # upload FILE...: copy finished result files (paths under $OUT) to t
 
 PIDS=()
 bg() {  # bg TAG CMD...: run CMD in the background, its output prefixed with [TAG]
-  ( "${@:2}" 2>&1 | sed -u "s/^/[$1] /" ) &
+  ( "${@:2}" 2>&1 | sed -u "s|^|[$1] |" ) &   # | as delimiter: tags contain / (base/leaderboard)
   PIDS+=($!)
 }
 wait_next() {  # wait for the oldest background job; fails (set -e) if it failed

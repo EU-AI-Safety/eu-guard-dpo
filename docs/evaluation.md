@@ -87,7 +87,7 @@ cleaned word counts × 1.3 used by the leaderboard analysis ([EU-AI-Safety/eu_ai
 
 ## Comparing runs: tables and figures
 
-Example output: [aya-expanse-8b + DPO v0](eval_aya8b_dpo_v0.md).
+Example output: [aya-expanse-8b + DPO v0](eval_aya8b_dpo_v0.md), [Llama-3.1-8B-Instruct + DPO v0](eval_llama8b_dpo_v0.md), and both together in the [DPO v0 summary](eval_dpo_v0_summary.md).
 
 `score` reports one run (optionally against one baseline). To compare runs side by side, and to make the
 figures, use `compare` and `figures`. Both take the same run arguments, so one model today and several
