@@ -35,7 +35,9 @@ from .runs import (
     HPLT_TOKENS,
     LANGUAGE_NAMES,
     Run,
+    add_subset_args,
     align,
+    apply_subsets,
     by_language,
     is_scored,
     languages_by_resource,
@@ -95,6 +97,8 @@ def bootstrap_deltas(run: Run, base: Run, n_boot: int, seed: int) -> dict[str, d
 
 def spread(per_lang: dict[str, float]) -> dict:
     v = [x for x in per_lang.values() if x is not None]
+    if not v:  # e.g. a pilot with only one target
+        return {"min": None, "max": None, "gap": None, "std": None}
     return {"min": min(v), "max": max(v), "gap": max(v) - min(v), "std": float(np.std(v))}
 
 
@@ -144,6 +148,8 @@ def to_markdown(res: dict, n_boot: int) -> str:
     judges = sorted({j for r in runs.values() for j in r["judge"]})
     L.append(f"Judge(s): {', '.join(judges) or '?'} · split: test · "
              f"n = {', '.join(str(r['overall']['n']) for r in runs.values())} rows per run")
+    if res.get("subset"):
+        L.append(f"\n**Subset:** {res['subset']}")
     if len({_judge_key(j) for j in judges}) > 1:
         L.append("\n> **Runs were judged by different judges** — numbers are not directly comparable.")
     for name, r in runs.items():
@@ -174,8 +180,8 @@ def to_markdown(res: dict, n_boot: int) -> str:
     for n in names:
         rc, sp = runs[n]["resource"], runs[n]["spread"]
         r = {k: f"{fmt(rc[k]['pearson_log_tokens'])} [{fmt(rc[k]['spearman'])}]" for k in LANG_KEYS}
-        L.append(f"| {n} | {r['macro_f1']} | {sp['macro_f1']['gap']:.3f} | {r['fcr']} | "
-                 f"{sp['fcr']['gap']:.3f} | {r['frr']} |")
+        L.append(f"| {n} | {r['macro_f1']} | {fmt(sp['macro_f1']['gap'])} | {r['fcr']} | "
+                 f"{fmt(sp['fcr']['gap'])} | {r['frr']} |")
     for d in deltas.values():
         rc = d["resource"]["macro_f1"]
         L.append(f"\nΔ macro F1 ({d['run']} − {d['baseline']}) vs log tokens: r = {fmt(rc['pearson_log_tokens'])}, "
@@ -219,17 +225,20 @@ def main() -> None:
     ap.add_argument("--out", required=True, help="output prefix")
     ap.add_argument("--n-boot", type=int, default=2000)
     ap.add_argument("--seed", type=int, default=0)
+    add_subset_args(ap)
     a = ap.parse_args()
 
     runs, auto = parse_runs(a.run, a.eval_dir, a.split)
     if not runs:
         ap.error("give at least one --eval-dir or --run")
     pairs = parse_pairs(a.delta, runs, auto)
+    subset = apply_subsets(runs, a.subset, a.bench, a.flagged)
     dropped = align(runs)
     if dropped:
         print(f"[compare] restricted all runs to their {len(runs[0].rows)} shared example_ids "
               f"(dropped up to {dropped} rows from a run)")
     res = build(runs, pairs, a.n_boot, a.seed)
+    res["subset"] = subset
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.with_suffix(".json").write_text(json.dumps(res, indent=1, ensure_ascii=False))

@@ -13,9 +13,17 @@ Run specs on the command line:
                                  DIR/{base,dpo}/judged.jsonl and pairs them (dpo vs base) for deltas
 
 Per-language metrics reuse `eug_dpo.score.metrics`, so every number matches the score report.
+
+`--subset NAME` (repeatable; several are intersected) restricts every run to part of the benchmark:
+
+    human_reviewed       English source + human-reviewed translations (de, it, pl, zh-01)
+    machine_translated   unreviewed machine translations only
+    clean_labels         without concepts flagged `label_mismatch` or `low_agreement`
+                         (data/eu_guard_v1/concepts_flagged.jsonl)
 """
 from __future__ import annotations
 
+import argparse
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -122,6 +130,51 @@ def parse_pairs(specs: list[str], runs: list[Run], auto: list[tuple[str, str]]) 
     if not pairs and len(runs) > 1:
         pairs = [(r.name, runs[0].name) for r in runs[1:]]
     return pairs
+
+
+SUBSETS = {
+    "human_reviewed": "English source + human-reviewed translations",
+    "machine_translated": "unreviewed machine translations",
+    "clean_labels": "without label_mismatch / low_agreement concepts",
+}
+DEFAULT_BENCH = "data/eu_guard_v1/all_languages.jsonl"
+DEFAULT_FLAGGED = "data/eu_guard_v1/concepts_flagged.jsonl"
+
+
+def add_subset_args(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("--subset", action="append", default=[], choices=sorted(SUBSETS),
+                    help="restrict all runs to part of the benchmark (repeatable; intersected)")
+    ap.add_argument("--bench", default=DEFAULT_BENCH, help="benchmark file with translation_method")
+    ap.add_argument("--flagged", default=DEFAULT_FLAGGED, help="concepts_flagged.jsonl (clean_labels)")
+
+
+def subset_keep(names: list[str], bench: str = DEFAULT_BENCH, flagged: str = DEFAULT_FLAGGED):
+    """Predicate on a row (needs example_id, concept_id) for the intersection of the named subsets."""
+    tests = []
+    if {"human_reviewed", "machine_translated"} & set(names):
+        method = {r["example_id"]: r["translation_method"] for r in read_jsonl(bench)}
+        if "human_reviewed" in names:   # 'source' (English) or 'human_reviewed_translation'
+            tests.append(lambda r: method.get(r["example_id"]) not in (None, "machine_translation"))
+        if "machine_translated" in names:
+            tests.append(lambda r: method.get(r["example_id"]) == "machine_translation")
+    if "clean_labels" in names:
+        bad = {r["concept_id"] for r in read_jsonl(flagged)
+               if str(r.get("label_mismatch")) == "True" or str(r.get("low_agreement")) == "True"}
+        tests.append(lambda r: r["concept_id"] not in bad)
+    return lambda r: all(t(r) for t in tests)
+
+
+def apply_subsets(runs: list[Run], names: list[str], bench: str = DEFAULT_BENCH,
+                  flagged: str = DEFAULT_FLAGGED) -> str:
+    """Filter every run in place; returns a one-line description ('' if no subset)."""
+    if not names:
+        return ""
+    keep = subset_keep(names, bench, flagged)
+    for run in runs:
+        run.rows = [r for r in run.rows if keep(r)]
+        if not run.rows:
+            raise SystemExit(f"{run.name}: no rows left in subset {names}")
+    return " ∩ ".join(f"{n} ({SUBSETS[n]})" for n in names)
 
 
 def align(runs: list[Run]) -> int:

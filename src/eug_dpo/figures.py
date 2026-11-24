@@ -34,7 +34,9 @@ from .runs import (
     HPLT_TOKENS,
     LANGUAGE_NAMES,
     Run,
+    add_subset_args,
     align,
+    apply_subsets,
     by_language,
     languages_by_resource,
     parse_pairs,
@@ -286,12 +288,15 @@ def main() -> None:
     ap.add_argument("--format", default="pdf", choices=["pdf", "png", "svg"])
     ap.add_argument("--sort", default="resource", choices=["resource", "score"],
                     help="language order in bar plots: HPLT tokens (default) or the first run's macro F1")
+    add_subset_args(ap)
     a = ap.parse_args()
 
     runs, auto = parse_runs(a.run, a.eval_dir, a.split)
     if not runs:
         ap.error("give at least one --eval-dir or --run")
     pairs = parse_pairs(a.delta, runs, auto)
+    if a.subset:
+        print(f"[figures] subset: {apply_subsets(runs, a.subset, a.bench, a.flagged)}")
     if align(runs):
         print(f"[figures] restricted all runs to their {len(runs[0].rows)} shared example_ids")
     out = Path(a.out)
