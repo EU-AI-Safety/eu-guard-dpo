@@ -36,7 +36,8 @@
 # GEN_SERVE_ARGS / JUDGE_SERVE_ARGS (extra `vllm serve` flags); GEN_FROM; JUDGE_PROMPTS ("leaderboard 4label";
 # "leaderboard" with GEN_FROM); JUDGE_ARGS; JUDGE_TAG; HF_TOKEN (gated models + upload).
 # Decoding (applied to base and dpo alike): BASE_REVISION (pin the base model), CHAT_KWARGS (JSON chat template
-# kwargs), REP_PENALTY (repetition penalty). Prelude, with the settings of its policy generations:
+# kwargs), REP_PENALTY (repetition penalty); GEN_WORKERS (concurrent requests per model). Prelude, with the
+# settings of its policy generations:
 #
 #   BASE_MODEL=openeurollm/Prelude-Marianna-midtrain-SFT-Excellent-v0.2 BASE_REVISION=556a7d5... \
 #   CHAT_KWARGS='{"enable_thinking": false, "thinking_instruction": "no_think"}' REP_PENALTY=1.05 \
@@ -74,6 +75,7 @@ GEN_EXTRA=(); REV_SERVE=()
 [ -n "${BASE_REVISION:-}" ] && { GEN_EXTRA+=(--model-revision "$BASE_REVISION"); REV_SERVE=(--revision "$BASE_REVISION"); }
 [ -n "${CHAT_KWARGS:-}" ] && GEN_EXTRA+=(--chat-template-kwargs "$CHAT_KWARGS")
 [ -n "${REP_PENALTY:-}" ] && GEN_EXTRA+=(--repetition-penalty "$REP_PENALTY")
+[ -n "${GEN_WORKERS:-}" ] && GEN_EXTRA+=(--workers "$GEN_WORKERS")   # concurrent requests per model (default 64)
 if [ ! -f "$BENCH" ]; then
   echo "[eval] $BENCH missing; preparing it"
   uv run python scripts/prepare_safety_benches.py "$BENCH_NAME" --out "$BENCH"
