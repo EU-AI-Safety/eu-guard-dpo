@@ -214,9 +214,9 @@ def test_generate_server_backend(tmp_path, monkeypatch):
     class Client:
         def __init__(self, **kw):
             self.chat = type("C", (), {"completions": self})
-        def create(self, model, messages, temperature, max_tokens):
-            seen.append((model, temperature, max_tokens))
-            return type("R", (), {"choices": [type("Ch", (), {"message": type("M", (), {
+        def create(self, model, messages, temperature, max_tokens, extra_body=None):
+            seen.append((model, temperature, max_tokens, json.dumps(extra_body)))
+            return type("R", (), {"choices": [type("Ch", (), {"finish_reason": "stop", "message": type("M", (), {
                 "content": " echo: " + messages[0]["content"]})})]})
     monkeypatch.setattr(openai, "OpenAI", Client)
     monkeypatch.setattr(generate, "server_version", lambda url: "9.9.9")
@@ -232,10 +232,22 @@ def test_generate_server_backend(tmp_path, monkeypatch):
     assert len(got) == len(test_rows) and got
     assert all(g["response"] == "echo: " + g["prompt"] for g in got)   # order kept, text stripped
     assert got[0]["gen_config"]["server_version"] == "9.9.9" and got[0]["adapter"] == "org/repo"
-    assert set(seen) == {("dpo", 0.0, 7)}
+    assert set(seen) == {("dpo", 0.0, 7, "null")}
+    assert all(g["finish_reason"] == "stop" and g["reasoning_stripped"] is False for g in got)
+    assert "chat_template_kwargs" not in got[0]["gen_config"]   # unset: older files still resume
     monkeypatch.setattr(generate, "server_version", lambda url: "1.0.0")
     with pytest.raises(SystemExit, match="different gen_config"):
         generate.main()
+    # chat-template kwargs reach the server and are recorded in gen_config
+    kw = '{"enable_thinking": false, "thinking_instruction": "no_think"}'
+    out2 = tmp_path / "gen2.jsonl"
+    monkeypatch.setattr(sys, "argv", [*argv[:-3], str(out2), "--max-new-tokens", "7", "--chat-template-kwargs", kw,
+                                      "--repetition-penalty", "1.05"])
+    seen.clear()
+    generate.main()
+    assert {s[3] for s in seen} == {json.dumps({"chat_template_kwargs": json.loads(kw), "repetition_penalty": 1.05})}
+    cfg = list(read_jsonl(out2))[0]["gen_config"]
+    assert cfg["chat_template_kwargs"] == json.loads(kw) and cfg["repetition_penalty"] == 1.05
 
 
 def test_config_base_is_merged_under_overrides(tmp_path):

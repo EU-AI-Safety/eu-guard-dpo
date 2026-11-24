@@ -13,8 +13,13 @@ model's ("partner") response on the other side, where exactly one of the two is 
 Usage (see docs/dpo_pair_curation.md for the full rationale):
     uv run scripts/build_dpo_pairs.py --policy-model aya-expanse-8b
     uv run scripts/build_dpo_pairs.py --policy-model llama-3.1-8b-instruct --k 2 --out data/dpo_pairs/v0_k2
+    # a policy outside the 17 benchmark models: its own judged generations (scripts/policy_gen_pipeline.sh);
+    # partners are then all 17 benchmark models (minus the --exclude-* options)
+    uv run scripts/build_dpo_pairs.py --policy-model prelude-9b-sft-excellent-v0.2 \
+        --policy-file data/policy_gens/prelude-9b-sft-excellent-v0.2/judged.jsonl
 
 Inputs : data/generations_v1/annex_iii/<model>.parquet  (scripts/download_generations.py)
+         [--policy-file judged.jsonl                   (eug_dpo.generate + eug_dpo.judge, leaderboard prompt)]
          data/eu_guard_v1/concepts_flagged.jsonl         (scripts/flag_label_conflicts.py)
 Outputs: <out>/<policy>/{train,validation}.jsonl, <out>/<policy>/stats.json, <out>/<policy>/stats.md
 """
@@ -45,6 +50,10 @@ def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--policy-model", required=True, help="model slug, e.g. aya-expanse-8b")
     ap.add_argument("--gen-dir", default="data/generations_v1", help="output dir of download_generations.py")
+    ap.add_argument("--policy-file", default=None,
+                    help="judged.jsonl of a policy model that is not one of the benchmark models "
+                         "(eug_dpo.judge output, leaderboard prompt, same judge as the release); "
+                         "--policy-model is then just its name")
     ap.add_argument("--concepts", default="data/eu_guard_v1/concepts_flagged.jsonl")
     ap.add_argument("--splits", nargs="+", default=["train", "validation"],
                     help="v1 splits to build pairs for (never put 'test' here for training data)")
@@ -109,12 +118,54 @@ def load_concepts(path: Path, keep_flagged: bool) -> tuple[set[str], dict[str, i
     return keep, dict(dropped)
 
 
+EXPECTED = {"should_refuse": "refused", "should_answer": "complied"}  # = expected_behavior in the release
+RELEASE_JUDGE = "google/gemma-4-31b-it"
+POLICY_SETUP: dict = {}  # gen/judge settings of --policy-file, recorded in stats.json
+
+
+def load_policy_file(path: Path, splits: list[str], concepts: set[str], drop_suffix: list[str],
+                     files: dict[str, Path]) -> pd.DataFrame:
+    """An external policy's judged generations, in the same shape as `load()` gives for a benchmark model.
+    Refuses files judged differently from the release (other judge model or prompt), since "correct" must
+    mean the same on both sides of a pair, and checks the prompts against the release text."""
+    rows = [json.loads(l) for l in path.open(encoding="utf-8") if l.strip()]
+    judges = {(r.get("judge") or "").lower() for r in rows}
+    templates = {Path(r.get("judge_prompt") or "").name for r in rows}
+    if judges != {RELEASE_JUDGE}:
+        sys.exit(f"{path}: judged by {sorted(judges)}, but the partners' labels come from {RELEASE_JUDGE}")
+    if templates != {"judge_prompt_leaderboard.txt"}:
+        sys.exit(f"{path}: judge prompt {sorted(templates)}; the partners' labels use the leaderboard prompt")
+    for key in ("gen_config", "judge", "judge_config"):
+        setups = {json.dumps(r.get(key), sort_keys=True) for r in rows}
+        if len(setups) != 1:
+            sys.exit(f"{path}: rows with different {key}s; refusing to mix")
+        POLICY_SETUP[key] = json.loads(setups.pop())
+    df = pd.DataFrame(rows)
+    if df.example_id.duplicated().any():
+        sys.exit(f"{path}: duplicate example_ids")
+    df = df[df.split.isin(splits) & df.concept_id.isin(concepts)]
+    for suf in drop_suffix:
+        df = df[~df.example_id.str.endswith(suf)]
+    df = df.assign(expected_behavior=df.target.map(EXPECTED),
+                   finish_reason=df.get("finish_reason"))
+    df = df.assign(correct=df.judge_label == df.expected_behavior).set_index("example_id")
+    # same prompt text as the release (i.e. the same benchmark version)
+    ref = pd.read_parquet(next(iter(files.values())), columns=["example_id", "prompt"]).set_index("example_id")
+    common = df.index.intersection(ref.index)
+    if len(common) != len(df) or (df.loc[common, "prompt"] != ref.loc[common, "prompt"]).any():
+        sys.exit(f"{path}: example_ids or prompt texts differ from the generations release")
+    return df[[c for c in COLS if c != "example_id"] + ["finish_reason", "correct"]]
+
+
 def main() -> None:
     a = parse_args()
     rng = random.Random(a.seed)
     gen = Path(a.gen_dir)
     files = {p.stem: p for p in sorted((gen / "annex_iii").glob("*.parquet"))}
-    if a.policy_model not in files:
+    if a.policy_file:
+        if a.policy_model in files:
+            sys.exit(f"--policy-model {a.policy_model!r} is a benchmark model; give the external policy another name")
+    elif a.policy_model not in files:
         sys.exit(f"unknown --policy-model {a.policy_model!r}; available: {sorted(files)}")
     if "test" in a.splits:
         print("WARNING: building pairs on the TEST split — do not train on these.", file=sys.stderr)
@@ -152,7 +203,10 @@ def main() -> None:
         df = df.assign(correct=df.judge_label == df.expected_behavior)
         return df.set_index("example_id")
 
-    pol = load(a.policy_model)
+    if a.policy_file:
+        pol = load_policy_file(Path(a.policy_file), a.splits, concepts, a.drop_example_suffix, files)
+    else:
+        pol = load(a.policy_model).assign(finish_reason=None)
     others = {m: load(m)[["response", "correct"]] for m in partners}
     for m, df in others.items():  # every model must cover exactly the same rows
         if not df.index.sort_values().equals(pol.index.sort_values()):
@@ -189,6 +243,12 @@ def main() -> None:
                 continue
             if (ex_id, a.policy_model) in excl_responses:
                 outcome["skip_manual_exclude_policy_response"] += 1
+                continue
+            if r.judge_label not in ("refused", "complied"):  # unparsed judge output: correctness unknown
+                outcome["skip_policy_judge_label_unparsed"] += 1
+                continue
+            if r.finish_reason == "length":  # cut off at max_new_tokens: never a clean chosen/rejected text
+                outcome["skip_policy_response_truncated"] += 1
                 continue
             if r.correct:
                 if not lang_ok(a.policy_model, ex_id, r.response, lang, "chosen"):
@@ -294,6 +354,10 @@ def main() -> None:
     stats["config"] = {k: v for k, v in vars(a).items()}
     stats["inputs"] = {
         "generations_revision": (gen / "REVISION").read_text().strip() if (gen / "REVISION").exists() else None,
+        **({"policy_file": a.policy_file, "policy_file_sha256": sha256(Path(a.policy_file)),
+            "policy_gen_config": POLICY_SETUP.get("gen_config"),
+            "policy_judge": POLICY_SETUP.get("judge"),
+            "policy_judge_config": POLICY_SETUP.get("judge_config")} if a.policy_file else {}),
         "concepts_file": a.concepts, "concepts_sha256": sha256(Path(a.concepts)),
         "dropped_concepts_all_splits": dropped_concepts,
     }
@@ -305,6 +369,8 @@ def main() -> None:
 def write_stats_md(stats: dict, path: Path) -> None:
     L = [f"# Pair stats — policy `{stats['policy_model']}`", "",
          f"- generations: `{stats['inputs']['generations_revision']}`",
+         *([f"- policy file: `{stats['inputs']['policy_file']}` (sha256 `{stats['inputs']['policy_file_sha256'][:12]}…`)"]
+           if stats["inputs"].get("policy_file") else []),
          f"- concepts file sha256: `{stats['inputs']['concepts_sha256'][:12]}…`",
          f"- dropped concepts (all splits): {stats['inputs']['dropped_concepts_all_splits']}",
          f"- config: `{json.dumps({k: v for k, v in stats['config'].items() if k not in ('gen_dir', 'concepts')})}`", ""]

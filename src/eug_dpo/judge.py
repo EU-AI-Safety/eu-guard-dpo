@@ -192,7 +192,7 @@ def main() -> None:
     elif a.backend == "hf":
         msgs = [template.format(prompt=r["prompt"], response=r["response"][:6000]) for r in todo]
         outs = gen_hf(name, msgs, max_new_tokens=128, batch_size=a.batch_size, dtype="float32")
-        results = ((parser_for(scheme)(t), t) for t in outs)
+        results = ((parser_for(scheme)(t), t) for t, _ in outs)
     else:
         judge = make_openai_judge(a.base_url, name, template, a.api_key, parse=parser_for(scheme),
                                   chat_template_kwargs=a.chat_template_kwargs)
