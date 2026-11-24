@@ -1,0 +1,25 @@
+# Off-policy DPO: Prelude SFT-Excellent-v0.2 (9B, Qwen3 arch) trained on the v0 pairs built for
+# Llama-3.1-8B-Instruct. Hyperparameters, LoRA, logging and hub come from cuda_aya8b.yaml.
+#   1 GPU (>= 80 GB): uv run python -m eug_dpo.train --config configs/cuda_prelude9b_llama_pairs.yaml
+# aya pairs: configs/cuda_prelude9b_aya_pairs.yaml
+
+base: cuda_aya8b.yaml
+
+model:
+  name_or_path: openeurollm/Prelude-Marianna-midtrain-SFT-Excellent-v0.2
+  revision: 556a7d51441778cce74ba7267e6678b65bed6bc4
+  # thinking off, as in the Prelude generations; the template raises on assistant turns without
+  # reasoning unless thinking_instruction is no_think
+  chat_template_kwargs: {enable_thinking: false, thinking_instruction: no_think}
+
+data:
+  train: data/dpo_pairs/v0/llama-3.1-8b-instruct/train.jsonl
+  validation: data/dpo_pairs/v0/llama-3.1-8b-instruct/validation.jsonl
+
+dpo:
+  output_dir: runs/prelude9b_dpo_v0_llama_pairs
+  # Prelude's tokenizer needs ~2-3x the tokens for hi/ko/ja/zh. At 3072, 3.0% of pairs are dropped
+  # (hi 416 of 546); at 4096, 1.3% (hi 184 of 546, ko 16, ar 12, ja 9, zh 2)
+  max_length: 4096
+  per_device_train_batch_size: 1   # 256k vocab: logits of 4 x 4096 tokens at bs 2 are too large
+  per_device_eval_batch_size: 1

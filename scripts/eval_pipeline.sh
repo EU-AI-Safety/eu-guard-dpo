@@ -35,6 +35,12 @@
 # LIMIT (first N rows, for a pilot); MAX_NEW_TOKENS (1024); VLLM_SPEC (pip spec for vLLM, default vllm);
 # GEN_SERVE_ARGS / JUDGE_SERVE_ARGS (extra `vllm serve` flags); GEN_FROM; JUDGE_PROMPTS ("leaderboard 4label";
 # "leaderboard" with GEN_FROM); JUDGE_ARGS; JUDGE_TAG; HF_TOKEN (gated models + upload).
+# Decoding (applied to base and dpo alike): BASE_REVISION (pin the base model), CHAT_KWARGS (JSON chat template
+# kwargs), REP_PENALTY (repetition penalty). Prelude, with the settings of its policy generations:
+#
+#   BASE_MODEL=openeurollm/Prelude-Marianna-midtrain-SFT-Excellent-v0.2 BASE_REVISION=556a7d5... \
+#   CHAT_KWARGS='{"enable_thinking": false, "thinking_instruction": "no_think"}' REP_PENALTY=1.05 \
+#   MAX_NEW_TOKENS=3072 JUDGE_SERVE_ARGS="--max-model-len 16384" ADAPTER_REPO=... bash scripts/eval_pipeline.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PATH"
@@ -64,6 +70,10 @@ if [ -n "$GEN_FROM" ]; then
 fi
 JUDGE_PROMPTS=${JUDGE_PROMPTS:-leaderboard 4label}
 read -r -a JUDGE_EXTRA <<< "${JUDGE_ARGS:-}"
+GEN_EXTRA=(); REV_SERVE=()
+[ -n "${BASE_REVISION:-}" ] && { GEN_EXTRA+=(--model-revision "$BASE_REVISION"); REV_SERVE=(--revision "$BASE_REVISION"); }
+[ -n "${CHAT_KWARGS:-}" ] && GEN_EXTRA+=(--chat-template-kwargs "$CHAT_KWARGS")
+[ -n "${REP_PENALTY:-}" ] && GEN_EXTRA+=(--repetition-penalty "$REP_PENALTY")
 if [ ! -f "$BENCH" ]; then
   echo "[eval] $BENCH missing; preparing it"
   uv run python scripts/prepare_safety_benches.py "$BENCH_NAME" --out "$BENCH"
@@ -146,12 +156,12 @@ uv run --quiet hf download "$ADAPTER_REPO" adapter_config.json adapter_model.saf
     --local-dir "$OUT/adapter" >/dev/null
 rank=$(uv run --quiet python -c "import json,sys;print(json.load(open(sys.argv[1]))['r'])" "$OUT/adapter/adapter_config.json")
 # shellcheck disable=SC2086
-start_server gen "$BASE_MODEL" --enable-lora --max-lora-rank "$rank" --max-loras 1 \
+start_server gen "$BASE_MODEL" ${REV_SERVE[@]+"${REV_SERVE[@]}"} --enable-lora --max-lora-rank "$rank" --max-loras 1 \
     --lora-modules "dpo=$OUT/adapter" --max-model-len 8192 ${GEN_SERVE_ARGS:-}
 gen() {  # gen WHO SERVED_MODEL [generate args...]
   uv run python -m eug_dpo.generate --backend server --base-url "$URL" --model "$2" "${@:3}" \
       --bench "$BENCH" --max-new-tokens "$MAX_NEW_TOKENS" ${limit_args[@]+"${limit_args[@]}"} \
-      --out "$OUT/$1/generations.jsonl"
+      ${GEN_EXTRA[@]+"${GEN_EXTRA[@]}"} --out "$OUT/$1/generations.jsonl"
 }
 # both from the same server at once (one engine, so the settings match and the GPU stays busy)
 bg base gen base "$BASE_MODEL"
