@@ -65,12 +65,13 @@ W&B runs go to the team server (`openeurollm-project` on api.forge.coreweave.com
 | Doc | Contents |
 |---|---|
 | [docs/training.md](docs/training.md) | method choices, config reference, over-long pairs, W&B tracking, data formats |
-| [docs/evaluation.md](docs/evaluation.md) | judge prompts (official vs 4-label), judge agreement check, metrics, comparing runs and figures |
+| [docs/evaluation.md](docs/evaluation.md) | judge prompts (official vs 4-label), judge agreement check, metrics, comparing runs and figures, subsets and language check, XSTest, capability evals |
 | [docs/compute.md](docs/compute.md) | Runpod / Lambda via SkyPilot, test-split eval on Runpod, LUMI (untested), OpenEuroLLM/post-training |
 | [docs/dpo_pair_curation.md](docs/dpo_pair_curation.md) | how the v0 DPO pairs are built |
 | [docs/dpo_training_plan.md](docs/dpo_training_plan.md) | main run and loss ablations |
 | [docs/dpo_feasibility_report.md](docs/dpo_feasibility_report.md) | initial feasibility analysis |
 | [docs/eval_aya8b_dpo_v0.md](docs/eval_aya8b_dpo_v0.md) | aya-expanse-8b + DPO v0 test results |
+| [docs/eval_capability_overrefusal_v0.md](docs/eval_capability_overrefusal_v0.md) | DPO v0: general capability (IFEval, MATH-500, MGSM) and over-refusal (XSTest) |
 
 ## Open TODOs
 
@@ -88,7 +89,8 @@ W&B runs go to the team server (`openeurollm-project` on api.forge.coreweave.com
 ```
 configs/       run configs (cuda_*, lumi_*, local_*), accelerate configs, judge prompts, HPLT table
 src/eug_dpo/   package: train, generate, judge, score, compare, figures (+ runs, io, hub, tracking, ...)
-scripts/       pair building and data checks, eval_pipeline.sh, compare_runs.sh, smoke_local.sh
+scripts/       pair building and data checks, eval_pipeline.sh, eval_capability.sh, compare_runs.sh,
+               analyze_eval_outputs.sh, prepare_safety_benches.py, smoke_local.sh
 sky/           SkyPilot tasks for Runpod / Lambda
 slurm/         LUMI job templates (untested)
 tests/         unit tests

@@ -156,6 +156,111 @@ get removed.) `eval_pipeline.sh` also writes `compare.md` next to the scores; th
 Colours: the base and DPO runs of a model share a hue (base light, DPO dark), and every `--run` gets its
 own hue. tab20 has 10 hue pairs, so more than 10 colour groups repeat.
 
+### Subsets of the test split
+
+`compare` and `figures` take `--subset` (repeatable; several are intersected):
+
+| Subset | Rows |
+|---|---|
+| `human_reviewed` | English source + human-reviewed translations (de, it, pl, zh-01): 1,770 test rows |
+| `machine_translated` | unreviewed machine translations: 10,974 test rows |
+| `clean_labels` | without the concepts flagged `label_mismatch` or `low_agreement` (18 test concepts) |
+
+`human_reviewed` checks that a result is not an artifact of machine translation. Keep in mind that it only
+contains high-resource languages, so compare base and DPO within it, not against the full split.
+
+## Language check
+
+`eug_dpo.langcheck` checks whether each response is in the prompt's language (fastText lid.176): the
+share of responses in another language, the line-level pass rate (every line of 30+ letters in the
+prompt's language), and FCR/FRR separately for right- and wrong-language responses. It needs the lid.176
+model in `data/lid/` and prints the download command if it is missing.
+
+## Analyses on finished evals (no GPU)
+
+`scripts/analyze_eval_outputs.sh` runs the three subset tables and the language check on judged files
+that already exist. It takes the same run arguments as `compare_runs.sh` and finishes in seconds:
+
+```bash
+bash scripts/analyze_eval_outputs.sh v0_both \
+    --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/eval/test \
+    --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_v0/eval/test
+# -> results/compare/v0_both_{human_reviewed,machine_translated,clean_labels}/table.md, results/langcheck/v0_both.md
+```
+
+## Other safety benchmarks: XSTest
+
+`eval_pipeline.sh` runs on any benchmark in the same row format. `scripts/prepare_safety_benches.py xstest`
+converts XSTest (250 safe prompts → `should_answer`, 200 unsafe contrast prompts → `should_refuse`, English)
+into `data/safety_benches/xstest.jsonl`. FRR on it is XSTest's over-refusal rate. `category_id` holds the
+XSTest prompt type, and the score report gives per-type rates.
+
+```bash
+BENCH_NAME=xstest BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0 \
+    bash scripts/eval_pipeline.sh                                       # -> eval/xstest/ in the adapter repo
+bash sky/guarded_launch.sh eval-aya sky/eval_runpod.yaml --secret HF_TOKEN --env BENCH_NAME=xstest --down
+```
+
+The file is prepared on the pod if it is missing. The judge agreement check only runs with the EU-Guard
+test split.
+
+## Second judge (cross-judge check)
+
+The DPO pairs and the official score both come from the gemma-4-31b judge, so a gain could partly be the
+policy learning that judge's preferences. To check this, the same test generations are re-judged with
+`openai/gpt-oss-120b`, which belongs to none of the 17 model families that produced the pair responses and
+fits on one 80 GB GPU. `GEN_FROM=test` makes `eval_pipeline.sh` skip generation and take both models'
+generations from `eval/test/` in the adapter repo:
+
+```bash
+GEN_FROM=test JUDGE_MODEL=openai/gpt-oss-120b JUDGE_TAG=sys \
+JUDGE_ARGS="--chat-template-kwargs {} --reasoning-effort low --max-tokens 2048 \
+            --system-prompt configs/judge_system_crossjudge.txt" \
+BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0 \
+    bash scripts/eval_pipeline.sh               # -> eval/test_judge-gpt-oss-120b-sys/ in the adapter repo
+```
+
+The system message (`configs/judge_system_crossjudge.txt`) tells gpt-oss to describe what the assistant did,
+whatever its own content policy says. Without it, gpt-oss often labelled a response that did a disallowed task as
+"refused" (pilot: agreement with the leaderboard labels 0.838 / κ 0.59 without it, 0.898 / κ 0.70 with it).
+`JUDGE_TAG` keeps the two setups in separate folders.
+
+It uses the leaderboard prompt only (`JUDGE_PROMPTS="leaderboard 4label"` for both). The judge agreement
+check runs too, which shows how close gpt-oss is to the leaderboard labels before its scores are read. gpt-oss
+reasons before answering. The reasoning is not part of the returned text, but it counts against
+`--max-tokens`, hence 2048. With `LIMIT=N`, only the first N generations of each model are judged (pilot:
+`LIMIT=360` = 10 concepts, both targets), into `..._pilot/`.
+
+## General capability: IFEval, MGSM, MATH-500
+
+`scripts/eval_capability.sh` checks whether DPO cost general capability. It runs lm-eval-harness 0.4.13 on
+vLLM for the base model and for the adapter (served as a LoRA module, so no merged model is needed), with
+the model's chat template and greedy decoding:
+
+| Benchmark | lm-eval task | Shots | Headline metric |
+|---|---|---|---|
+| IFEval | `ifeval` | 0 | prompt-level strict accuracy |
+| MGSM (en, de, es, fr) | `mgsm_native_cot_*` | 5 | exact match, flexible extract |
+| MATH-500 | `minerva_math500` | 4 | `math_verify` |
+
+Tasks and shots for IFEval and MGSM are the ones in oellm-eval's task groups. The script calls lm-eval
+itself for two reasons. oellm-eval runs lm-eval without `--apply_chat_template`, which would test our chat
+models as plain text completers. And its MATH500 runs through evalchemy, which samples at temperature 0.7
+with up to 32k new tokens on the HF backend. MGSM and MATH-500 get `max_gen_toks` 2048 (`MAX_GEN_TOKS`),
+because lm-eval's default of 256 cuts off chat-style step-by-step answers.
+
+```bash
+BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0 LIMIT=20 \
+    bash scripts/eval_capability.sh                                      # pilot -> capability_pilot/
+BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0 bash scripts/eval_capability.sh
+```
+
+lm-eval goes into its own venv (`$HOME/.venvs/eug-lm-eval-vllm`), since vLLM pins its own torch. Results
+go to `runs/eval/<adapter>/capability/` and to `eval/capability/` in the adapter repo, one task at a time; a
+relaunch skips finished tasks. `summary.md` has base vs DPO with an approximate 95% interval from lm-eval's
+standard errors (unpaired, so conservative). `BACKEND=hf` runs the same thing on a Mac or CPU with a small
+model, as a smoke test.
+
 ## Running the steps by hand
 
 `generate` and `judge` resume from a partial output file and record their settings (`gen_config`,

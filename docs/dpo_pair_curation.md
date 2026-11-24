@@ -108,7 +108,7 @@ Outputs per model, under `data/dpo_pairs/v0/<policy>/`:
 - `stats.json` and `stats.md`: counts per outcome, partner and language, the exact config, the input revision and the concepts-file sha256.
 
 Input versions for v0:
-- generations: `EU-Guard/generations-v1@d24d7079fcb6bcc019c44c27213e7ee7ba39b93f`
+- generations: [generations-v1](https://huggingface.co/datasets/EU-Guard/generations-v1/tree/d24d7079fcb6bcc019c44c27213e7ee7ba39b93f)
 - concept flags: `data/eu_guard_v1/concepts_flagged.jsonl`, sha256 `5969a9c7ce9b…` (full hash in `stats.json`)
 - hand-review flags: `data/curation/manual_flags.csv`
 
