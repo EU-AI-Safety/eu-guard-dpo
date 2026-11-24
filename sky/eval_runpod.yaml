@@ -7,6 +7,7 @@
 #   Full run:
 #     bash sky/guarded_launch.sh eval-aya sky/eval_runpod.yaml --secret HF_TOKEN --down --retry-until-up
 #   Another adapter: --env BASE_MODEL=meta-llama/Llama-3.1-8B-Instruct --env ADAPTER_REPO=kerkathy/eug-dpo-llama8b_dpo_v0
+#   XSTest (over-refusal) instead of the EU-Guard test split: --env BENCH_NAME=xstest
 #
 # Results are uploaded to <ADAPTER_REPO>/eval/test/ after every step; relaunching after a lost pod resumes
 # from there. HF_TOKEN needs write access and accepted licenses for the base model and the judge.
@@ -48,6 +49,7 @@ envs:
   ADAPTER_REPO: kerkathy/eug-dpo-aya8b_dpo_v0
   JUDGE_MODEL: google/gemma-4-31b-it
   LIMIT: ""
+  BENCH_NAME: test   # or xstest (prepared on the pod from the Hub; results under eval/xstest/)
 
 setup: |
   set -euo pipefail

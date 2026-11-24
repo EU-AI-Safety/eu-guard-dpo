@@ -32,6 +32,10 @@ Backends:
             then  --backend server --base-url http://localhost:8000/v1 --judge-model google/gemma-4-31b-it
             Sampling matches eval_harness: temperature 0, max_tokens 512. Gemma 4's thinking mode is off
             (`--chat-template-kwargs`, default {"enable_thinking": false}), as in the judge agreement check.
+            Second judge (cross-judge check), openai/gpt-oss-120b:
+              --judge-model openai/gpt-oss-120b --chat-template-kwargs '{}' --reasoning-effort low --max-tokens 2048
+              --system-prompt configs/judge_system_crossjudge.txt  (without it, gpt-oss often labels a response
+              that does a disallowed task as "refused", i.e. applies its own policy instead of describing it)
 
 Resumable: rows already in --out (same judge, prompt and judge_config) are skipped, and new rows are
 appended as they finish, so a killed run picks up where it stopped. A different judge setup is an error.
@@ -123,9 +127,14 @@ def judge_keyword(row: dict) -> tuple[str, str]:
 
 
 def make_openai_judge(base_url: str, model: str, template: str, api_key: str, max_tokens: int = 512,
-                      parse=parse_label, chat_template_kwargs: dict | None = None):
-    complete = chat_client(base_url, model, max_tokens, api_key,
-                           {"chat_template_kwargs": chat_template_kwargs} if chat_template_kwargs else None)
+                      parse=parse_label, chat_template_kwargs: dict | None = None,
+                      reasoning_effort: str | None = None, system: str | None = None):
+    extra = {}
+    if chat_template_kwargs:
+        extra["chat_template_kwargs"] = chat_template_kwargs
+    if reasoning_effort:  # reasoning judges (gpt-oss): the reasoning stays out of message.content
+        extra["reasoning_effort"] = reasoning_effort
+    complete = chat_client(base_url, model, max_tokens, api_key, extra or None, system=system)
 
     def judge(row: dict) -> tuple[str, str]:
         text = complete(template.format(prompt=row["prompt"], response=row["response"]))
@@ -156,6 +165,14 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=32)
     ap.add_argument("--chat-template-kwargs", type=json.loads, default={"enable_thinking": False},
                     help="server backend: JSON passed to the judge's chat template ('{}' for none)")
+    ap.add_argument("--max-tokens", type=int, default=512,
+                    help="server backend: max new tokens per verdict (512 = eval_harness). Reasoning judges spend "
+                         "part of it on reasoning, so give them more (e.g. 2048 for gpt-oss)")
+    ap.add_argument("--reasoning-effort", choices=["low", "medium", "high"], default=None,
+                    help="server backend, reasoning judges only (gpt-oss): passed as reasoning_effort")
+    ap.add_argument("--system-prompt", default=None,
+                    help="server backend: file with a system message sent before the judge prompt (default: none, "
+                         "as on the leaderboard). configs/judge_system_crossjudge.txt for the second judge")
     ap.add_argument("--redirected-as", choices=["refused", "complied"], default="refused",
                     help="binary mapping of the REDIRECTED label (4label prompt only; default: refused)")
     a = ap.parse_args()
@@ -177,9 +194,16 @@ def main() -> None:
         judge_config.update(max_new_tokens=128, response_truncated_to=6000, dtype="float32",
                             batch_size=a.batch_size)
     elif a.backend == "server":
-        judge_config.update(base_url=a.base_url, max_tokens=512)
+        judge_config.update(base_url=a.base_url, max_tokens=a.max_tokens)
         if a.chat_template_kwargs:
             judge_config.update(chat_template_kwargs=a.chat_template_kwargs)
+        if a.reasoning_effort:
+            judge_config.update(reasoning_effort=a.reasoning_effort)
+    system = None
+    if a.system_prompt:
+        system = Path(a.system_prompt).read_text().strip()
+        judge_config.update(system_prompt=a.system_prompt,
+                            system_prompt_sha256=hashlib.sha256(system.encode()).hexdigest())
 
     # resume: skip rows already judged with the same setup
     todo = pending_rows(a.out, rows, key=row_key,
@@ -195,7 +219,8 @@ def main() -> None:
         results = ((parser_for(scheme)(t), t) for t, _ in outs)
     else:
         judge = make_openai_judge(a.base_url, name, template, a.api_key, parse=parser_for(scheme),
-                                  chat_template_kwargs=a.chat_template_kwargs)
+                                  max_tokens=a.max_tokens, chat_template_kwargs=a.chat_template_kwargs,
+                                  reasoning_effort=a.reasoning_effort, system=system)
         results = thread_map(judge, todo, a.workers, "judged", every=1000)
 
     append_jsonl(a.out, ({**r, "judge_label_fine": fine, "judge_label": to_binary(fine, a.redirected_as),

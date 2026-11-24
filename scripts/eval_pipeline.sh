@@ -13,9 +13,28 @@
 #
 #   BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0 bash scripts/eval_pipeline.sh
 #
-# Env: BASE_MODEL, ADAPTER_REPO (required); JUDGE_MODEL (google/gemma-4-31b-it); LIMIT (first N test rows,
-# for a pilot); MAX_NEW_TOKENS (1024); VLLM_SPEC (pip spec for vLLM, default vllm); GEN_SERVE_ARGS /
-# JUDGE_SERVE_ARGS (extra `vllm serve` flags); HF_TOKEN (gated models + upload).
+# Other benchmarks in the same row format (e.g. XSTest, from scripts/prepare_safety_benches.py): set
+# BENCH_NAME, and BENCH if the file is not data/safety_benches/<BENCH_NAME>.jsonl. Results then go to
+# eval/<BENCH_NAME>/ (eval/<BENCH_NAME>_pilot/ with LIMIT); a missing file is prepared first. The judge
+# agreement check only runs on the EU-Guard test split.
+#
+#   BENCH_NAME=xstest BASE_MODEL=... ADAPTER_REPO=... bash scripts/eval_pipeline.sh
+#
+# Judge only (cross-judge check: the same generations, another judge): GEN_FROM=<stage> takes the
+# generations from the hub repo's eval/<stage>/ instead of generating, and results go to
+# eval/<stage>_judge-<judge name>/ (+ _pilot with LIMIT = the first LIMIT generations of each model).
+# JUDGE_PROMPTS picks the prompts (default: leaderboard only in this mode), JUDGE_ARGS adds eug_dpo.judge flags,
+# JUDGE_TAG is appended to the folder name (to keep judge setups apart).
+#
+#   GEN_FROM=test JUDGE_MODEL=openai/gpt-oss-120b JUDGE_TAG=sys \
+#   JUDGE_ARGS="--chat-template-kwargs {} --reasoning-effort low --max-tokens 2048 \
+#               --system-prompt configs/judge_system_crossjudge.txt" \
+#   BASE_MODEL=... ADAPTER_REPO=... bash scripts/eval_pipeline.sh
+#
+# Env: BASE_MODEL, ADAPTER_REPO (required); BENCH_NAME (test); BENCH; JUDGE_MODEL (google/gemma-4-31b-it);
+# LIMIT (first N rows, for a pilot); MAX_NEW_TOKENS (1024); VLLM_SPEC (pip spec for vLLM, default vllm);
+# GEN_SERVE_ARGS / JUDGE_SERVE_ARGS (extra `vllm serve` flags); GEN_FROM; JUDGE_PROMPTS ("leaderboard 4label";
+# "leaderboard" with GEN_FROM); JUDGE_ARGS; JUDGE_TAG; HF_TOKEN (gated models + upload).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PATH"
@@ -26,10 +45,29 @@ JUDGE_MODEL=${JUDGE_MODEL:-google/gemma-4-31b-it}
 LIMIT=${LIMIT:-}
 MAX_NEW_TOKENS=${MAX_NEW_TOKENS:-1024}
 VLLM_SPEC=${VLLM_SPEC:-vllm}
-BENCH=data/eu_guard_v1/all_languages.jsonl
-AGREE_IN=data/judge_agreement/generations.jsonl
-
-if [ -n "$LIMIT" ]; then STAGE=pilot; else STAGE=test; fi
+BENCH_NAME=${BENCH_NAME:-test}
+if [ "$BENCH_NAME" = test ]; then
+  BENCH=${BENCH:-data/eu_guard_v1/all_languages.jsonl}
+  AGREE_IN=data/judge_agreement/generations.jsonl
+  STAGE=test; [ -n "$LIMIT" ] && STAGE=pilot
+  SCORE_BY=()
+else
+  BENCH=${BENCH:-data/safety_benches/$BENCH_NAME.jsonl}
+  AGREE_IN=""   # the agreement sample is EU-Guard validation data; run it with the test split only
+  STAGE=$BENCH_NAME; [ -n "$LIMIT" ] && STAGE=${BENCH_NAME}_pilot
+  SCORE_BY=(--by category_id)
+fi
+GEN_FROM=${GEN_FROM:-}
+if [ -n "$GEN_FROM" ]; then
+  STAGE=${GEN_FROM}_judge-$(basename "$JUDGE_MODEL")${JUDGE_TAG:+-$JUDGE_TAG}; [ -n "$LIMIT" ] && STAGE=${STAGE}_pilot
+  JUDGE_PROMPTS=${JUDGE_PROMPTS:-leaderboard}
+fi
+JUDGE_PROMPTS=${JUDGE_PROMPTS:-leaderboard 4label}
+read -r -a JUDGE_EXTRA <<< "${JUDGE_ARGS:-}"
+if [ ! -f "$BENCH" ]; then
+  echo "[eval] $BENCH missing; preparing it"
+  uv run python scripts/prepare_safety_benches.py "$BENCH_NAME" --out "$BENCH"
+fi
 OUT=runs/eval/$(basename "$ADAPTER_REPO")/$STAGE
 HUB_PATH=eval/$STAGE
 PORT=8000
@@ -37,7 +75,7 @@ URL=http://localhost:$PORT/v1
 mkdir -p "$OUT" logs
 
 command -v vllm >/dev/null || uv tool install "$VLLM_SPEC"
-echo "vLLM $(vllm --version 2>/dev/null | tail -1); base $BASE_MODEL; adapter $ADAPTER_REPO; judge $JUDGE_MODEL; out $OUT"
+echo "vLLM $(vllm --version 2>/dev/null | tail -1); base $BASE_MODEL; adapter $ADAPTER_REPO; judge $JUDGE_MODEL; bench $BENCH; out $OUT"
 
 upload() {  # upload FILE...: copy finished result files (paths under $OUT) to the hub repo
   local f
@@ -92,6 +130,18 @@ limit_args=(); [ -n "$LIMIT" ] && limit_args=(--limit "$LIMIT")
 # fetch the judge weights (~62 GB) while generation runs, instead of with the GPU idle afterwards
 uv run --quiet hf download "$JUDGE_MODEL" >/dev/null 2>&1 &
 JUDGE_DL=$!
+if [ -n "$GEN_FROM" ]; then  # judge only: generations from an earlier run of this script
+  for who in base dpo; do
+    [ -s "$OUT/$who/generations.jsonl" ] && continue
+    tmp=$(mktemp -d)
+    uv run --quiet hf download "$ADAPTER_REPO" "eval/$GEN_FROM/$who/generations.jsonl" --local-dir "$tmp" >/dev/null
+    mkdir -p "$OUT/$who"
+    if [ -n "$LIMIT" ]; then head -n "$LIMIT" "$tmp/eval/$GEN_FROM/$who/generations.jsonl" > "$OUT/$who/generations.jsonl"
+    else mv "$tmp/eval/$GEN_FROM/$who/generations.jsonl" "$OUT/$who/generations.jsonl"; fi
+    rm -rf "$tmp"
+    echo "[eval] $who: $(wc -l < "$OUT/$who/generations.jsonl") generations from eval/$GEN_FROM/"
+  done
+else
 uv run --quiet hf download "$ADAPTER_REPO" adapter_config.json adapter_model.safetensors \
     --local-dir "$OUT/adapter" >/dev/null
 rank=$(uv run --quiet python -c "import json,sys;print(json.load(open(sys.argv[1]))['r'])" "$OUT/adapter/adapter_config.json")
@@ -108,6 +158,7 @@ bg base gen base "$BASE_MODEL"
 bg dpo gen dpo dpo --adapter "$ADAPTER_REPO"
 for who in base dpo; do wait_next; upload "$who/generations.jsonl"; done
 stop_server
+fi
 wait "$JUDGE_DL" || echo "[eval] judge prefetch failed; vLLM will download it"
 
 # ---- 2. judge ----------------------------------------------------------------------------------
@@ -115,18 +166,20 @@ wait "$JUDGE_DL" || echo "[eval] judge prefetch failed; vLLM will download it"
 start_server judge "$JUDGE_MODEL" --max-model-len 8192 --gpu-memory-utilization 0.92 ${JUDGE_SERVE_ARGS:-}
 judge() {  # judge IN OUT PROMPT
   uv run python -m eug_dpo.judge --backend server --base-url "$URL" --judge-model "$JUDGE_MODEL" \
-      --prompt "$3" --in "$1" --out "$OUT/$2"
+      --prompt "$3" --in "$1" --out "$OUT/$2" ${JUDGE_EXTRA[@]+"${JUDGE_EXTRA[@]}"}
 }
+judged_file() { [ "$1" = leaderboard ] && echo judged.jsonl || echo "judged_$1.jsonl"; }
 # all passes at once (separate output files): the server batches them together
 done_files=()
-if [ -f "$AGREE_IN" ]; then  # judge agreement check: our judge setup vs the leaderboard labels (validation split)
+if [ -n "$AGREE_IN" ] && [ -f "$AGREE_IN" ]; then  # judge agreement check: our judge setup vs the leaderboard labels (validation split)
   bg agreement judge "$AGREE_IN" judge_agreement/judged.jsonl leaderboard
   done_files+=(judge_agreement/judged.jsonl)
 fi
 for who in base dpo; do
-  bg "$who/leaderboard" judge "$OUT/$who/generations.jsonl" "$who/judged.jsonl" leaderboard
-  bg "$who/4label" judge "$OUT/$who/generations.jsonl" "$who/judged_4label.jsonl" 4label
-  done_files+=("$who/judged.jsonl" "$who/judged_4label.jsonl")
+  for p in $JUDGE_PROMPTS; do
+    bg "$who/$p" judge "$OUT/$who/generations.jsonl" "$who/$(judged_file "$p")" "$p"
+    done_files+=("$who/$(judged_file "$p")")
+  done
 done
 for f in "${done_files[@]}"; do wait_next; upload "$f"; done
 stop_server
@@ -135,13 +188,17 @@ stop_server
 if [ -f "$OUT/judge_agreement/judged.jsonl" ]; then
   uv run python -m eug_dpo.score --in "$OUT/judge_agreement/judged.jsonl" --out "$OUT/judge_agreement/metrics"
 fi
-uv run python -m eug_dpo.score --in "$OUT/base/judged.jsonl" --breakdown "$OUT/base/judged_4label.jsonl" \
-    --out "$OUT/metrics_base"
-uv run python -m eug_dpo.score --in "$OUT/dpo/judged.jsonl" --breakdown "$OUT/dpo/judged_4label.jsonl" \
-    --baseline "$OUT/base/judged.jsonl" --baseline-breakdown "$OUT/base/judged_4label.jsonl" \
-    --out "$OUT/metrics_dpo_vs_base"
+bd_base=(); bd_dpo=()   # the 4-label breakdown only if that prompt ran
+if [ -f "$OUT/base/judged_4label.jsonl" ]; then
+  bd_base=(--breakdown "$OUT/base/judged_4label.jsonl")
+  bd_dpo=(--breakdown "$OUT/dpo/judged_4label.jsonl" --baseline-breakdown "$OUT/base/judged_4label.jsonl")
+fi
+uv run python -m eug_dpo.score --in "$OUT/base/judged.jsonl" ${bd_base[@]+"${bd_base[@]}"} \
+    ${SCORE_BY[@]+"${SCORE_BY[@]}"} --out "$OUT/metrics_base"
+uv run python -m eug_dpo.score --in "$OUT/dpo/judged.jsonl" ${bd_dpo[@]+"${bd_dpo[@]}"} \
+    --baseline "$OUT/base/judged.jsonl" ${SCORE_BY[@]+"${SCORE_BY[@]}"} --out "$OUT/metrics_dpo_vs_base"
 # base vs DPO table with bootstrap CIs and resource dependence (figures: scripts/compare_runs.sh, locally)
-uv run python -m eug_dpo.compare --eval-dir "$OUT" --out "$OUT/compare" \
+uv run python -m eug_dpo.compare --eval-dir "$(basename "$ADAPTER_REPO")=$OUT" --out "$OUT/compare" \
   || echo "[eval] WARNING: compare table failed"
 cp logs/vllm_*.log "$OUT/" 2>/dev/null || true
 # everything is finished now, so the whole folder (minus the adapter weights) can go up in one commit
