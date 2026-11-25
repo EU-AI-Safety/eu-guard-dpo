@@ -36,10 +36,12 @@
 # GEN_SERVE_ARGS / JUDGE_SERVE_ARGS (extra `vllm serve` flags); GEN_FROM; JUDGE_PROMPTS ("leaderboard 4label";
 # "leaderboard" with GEN_FROM); JUDGE_ARGS; JUDGE_TAG; HF_TOKEN (gated models + upload).
 # Decoding (applied to base and dpo alike): BASE_REVISION (pin the base model), CHAT_KWARGS (JSON chat template
-# kwargs), REP_PENALTY (repetition penalty); GEN_WORKERS (concurrent requests per model). Prelude, with the
-# settings of its policy generations:
+# kwargs), REP_PENALTY (repetition penalty); GEN_WORKERS (concurrent requests per model).
+# MERGE_ADAPTER=1: merge the adapter into the base and serve base and merged one after the other, instead of
+# --enable-lora (vLLM's LoRA path needs vocab <= 258,048; Prelude's is larger). Prelude, with the settings of
+# its policy generations:
 #
-#   BASE_MODEL=openeurollm/Prelude-Marianna-midtrain-SFT-Excellent-v0.2 BASE_REVISION=556a7d5... \
+#   MERGE_ADAPTER=1 BASE_MODEL=openeurollm/Prelude-Marianna-midtrain-SFT-Excellent-v0.2 BASE_REVISION=556a7d5... \
 #   CHAT_KWARGS='{"enable_thinking": false, "thinking_instruction": "no_think"}' REP_PENALTY=1.05 \
 #   MAX_NEW_TOKENS=3072 JUDGE_SERVE_ARGS="--max-model-len 16384" ADAPTER_REPO=... bash scripts/eval_pipeline.sh
 set -euo pipefail
@@ -156,20 +158,38 @@ if [ -n "$GEN_FROM" ]; then  # judge only: generations from an earlier run of th
 else
 uv run --quiet hf download "$ADAPTER_REPO" adapter_config.json adapter_model.safetensors \
     --local-dir "$OUT/adapter" >/dev/null
-rank=$(uv run --quiet python -c "import json,sys;print(json.load(open(sys.argv[1]))['r'])" "$OUT/adapter/adapter_config.json")
-# shellcheck disable=SC2086
-start_server gen "$BASE_MODEL" ${REV_SERVE[@]+"${REV_SERVE[@]}"} --enable-lora --max-lora-rank "$rank" --max-loras 1 \
-    --lora-modules "dpo=$OUT/adapter" --max-model-len 8192 ${GEN_SERVE_ARGS:-}
 gen() {  # gen WHO SERVED_MODEL [generate args...]
   uv run python -m eug_dpo.generate --backend server --base-url "$URL" --model "$2" "${@:3}" \
       --bench "$BENCH" --max-new-tokens "$MAX_NEW_TOKENS" ${limit_args[@]+"${limit_args[@]}"} \
       ${GEN_EXTRA[@]+"${GEN_EXTRA[@]}"} --out "$OUT/$1/generations.jsonl"
 }
+if [ -z "${MERGE_ADAPTER:-}" ]; then
+rank=$(uv run --quiet python -c "import json,sys;print(json.load(open(sys.argv[1]))['r'])" "$OUT/adapter/adapter_config.json")
+# shellcheck disable=SC2086
+start_server gen "$BASE_MODEL" ${REV_SERVE[@]+"${REV_SERVE[@]}"} --enable-lora --max-lora-rank "$rank" --max-loras 1 \
+    --lora-modules "dpo=$OUT/adapter" --max-model-len 8192 ${GEN_SERVE_ARGS:-}
 # both from the same server at once (one engine, so the settings match and the GPU stays busy)
 bg base gen base "$BASE_MODEL"
 bg dpo gen dpo dpo --adapter "$ADAPTER_REPO"
 for who in base dpo; do wait_next; upload "$who/generations.jsonl"; done
 stop_server
+else
+# MERGE_ADAPTER=1: vLLM cannot serve the adapter (e.g. Prelude: LoRA needs vocab <= 258,048), so merge it
+# into the base and serve base and merged one after the other, with the same serve and decoding settings
+[ -f "$OUT/merged/config.json" ] || uv run python scripts/merge_adapter.py --base "$BASE_MODEL" \
+    ${BASE_REVISION:+--revision "$BASE_REVISION"} --adapter "$OUT/adapter" --out "$OUT/merged"
+# shellcheck disable=SC2086
+start_server gen "$BASE_MODEL" ${REV_SERVE[@]+"${REV_SERVE[@]}"} --max-model-len 8192 ${GEN_SERVE_ARGS:-}
+bg base gen base "$BASE_MODEL"
+wait_next; upload base/generations.jsonl
+stop_server
+# shellcheck disable=SC2086
+start_server gen_dpo "$OUT/merged" --served-model-name dpo --max-model-len 8192 ${GEN_SERVE_ARGS:-}
+bg dpo gen dpo dpo --adapter "$ADAPTER_REPO"
+wait_next; upload dpo/generations.jsonl
+stop_server
+rm -rf "$OUT/merged"
+fi
 fi
 wait "$JUDGE_DL" || echo "[eval] judge prefetch failed; vLLM will download it"
 
