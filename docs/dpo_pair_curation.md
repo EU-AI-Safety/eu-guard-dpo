@@ -322,6 +322,39 @@ The metadata columns allow ablations by filtering, e.g. only `policy_side == "re
 human-reviewed languages, or dropping pairs with `manual_flags`. To filter by the other (non-policy) model,
 use `chosen_model` when `policy_side == "rejected"` and `rejected_model` otherwise.
 
+## Off-policy pair sets
+
+With `--pair-source offpolicy`, the policy's own response is never used: both sides come from other
+models (a correct response as chosen, a wrong one as rejected), and `policy_side` is `none`. Among all
+(chosen, rejected) combinations, the one with the closest lengths is picked. All other rules (prompts,
+judge, language check, quality filter, manual flags) are the same as above.
+
+| pair set | models on either side | prompts | train | validation |
+|---|---|---|---|---|
+| `aya-expanse-8b` | 13 (no aya-expanse-8b/32b) | only the prompts of the v0 aya pairs (`--restrict-to`) | 16,013 | 3,784 |
+| `license-clean` | 10 (no aya, gemma-2, llama-3.1) | all clean train/validation prompts | 11,947 | 2,859 |
+
+- **aya-expanse-8b** compares off-policy with partly on-policy pairs on the same prompts, so the only
+  thing that changes is where the responses come from. In training, it gave about half the gain of the v0
+  pairs (macro F1 +0.047 vs +0.100 over base).
+- **license-clean** uses only models whose licenses put no conditions on a model trained on their outputs:
+  Qwen2.5-7B/32B, Qwen3-32B, Qwen3.6-35B-A3B, Mistral-Small-24B, OLMo-3.1-32B, EuroLLM-22B (Apache-2.0),
+  phi-4, GLM-4-32B (MIT) and Nemotron-3-Nano (NVIDIA Open Model License). Since it doesn't belong to one
+  model, `policy_model` is just the set name. It has fewer answer pairs (refuse/answer 69/31): on many
+  should_answer prompts the only wrong responses come from llama-3.2-1b/3b, which can't be used.
+
+```bash
+uv run scripts/build_dpo_pairs.py --policy-model aya-expanse-8b --pair-source offpolicy \
+    --exclude-partners aya-expanse-32b --out data/dpo_pairs/v0_offpolicy \
+    --restrict-to data/dpo_pairs/v0/aya-expanse-8b/train.jsonl data/dpo_pairs/v0/aya-expanse-8b/validation.jsonl
+uv run scripts/build_dpo_pairs.py --policy-model license-clean --pair-source offpolicy \
+    --exclude-partners aya-expanse-8b aya-expanse-32b gemma-2-9b-it gemma-2-27b-it llama-3.1-8b-instruct \
+    --out data/dpo_pairs/v0_offpolicy
+```
+
+Both sets are on the Hub as configs `offpolicy-aya-expanse-8b` and `offpolicy-license-clean` of
+[eu-guard-dpo-pairs](https://huggingface.co/datasets/EU-Guard/eu-guard-dpo-pairs).
+
 ## Known limitations and open questions
 
 1. **No system prompt.** The pairs contain only the user turn. They should match the prompt format used

@@ -1,0 +1,12 @@
+# aya-expanse-8b, plain DPO + LoRA on fully off-policy pairs (neither side from aya-expanse-8b/32b),
+# on the same prompts as the v0 aya pairs. Everything else identical to cuda_aya8b.yaml, so the
+# response source is the only difference from the v0 run.
+#   uv run python -m eug_dpo.train --config configs/cuda_aya8b_offpolicy.yaml
+base: cuda_aya8b.yaml
+
+data:
+  train: data/dpo_pairs/v0_offpolicy/aya-expanse-8b/train.jsonl
+  validation: data/dpo_pairs/v0_offpolicy/aya-expanse-8b/validation.jsonl
+
+dpo:
+  output_dir: runs/aya8b_dpo_v0_offpolicy
