@@ -228,6 +228,9 @@ the answer is in the prompt's language or not.
 - **Why does Llama gain so much more?** Same recipe and hyperparameters, but the Llama pairs are fitted
   much better (validation reward accuracy 0.909 vs 0.816). Worth checking whether the Llama pairs are
   easier before reading this as a difference between the models.
+- **Does it matter that one side is the model's own response?** Retraining aya on fully off-policy pairs
+  (same prompts, both sides from other models) gives half the gain (+0.047 vs +0.100 macro F1), which points to
+  on-policy pairs for v1. Details and the length caveat: [eval_aya8b_dpo_offpolicy.md](eval_aya8b_dpo_offpolicy.md).
 - **Irish and Maltese.** Llama's loops may go away with a repetition penalty or sampling. Aya's incoherent
   Irish probably will not. Either way, it may be worth reporting these two languages separately.
 - **Redirects.** Both models learn to redirect much more than to refuse. Is that the behavior we want? For aya,

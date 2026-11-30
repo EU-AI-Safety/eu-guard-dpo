@@ -12,6 +12,7 @@ Test split (12,744 prompts, 35 languages), official leaderboard judge (gemma-4-3
 |---|---|---|---|---|
 | aya-expanse-8b | 0.533 | 0.749 | 0.080 | |
 | aya-expanse-8b + DPO v0 | **0.633** | **0.601** | 0.084 | [eval_aya8b_dpo_v0.md](docs/eval_aya8b_dpo_v0.md) |
+| aya-expanse-8b + DPO, off-policy pairs | 0.580 | 0.687 | **0.075** | [eval_aya8b_dpo_offpolicy.md](docs/eval_aya8b_dpo_offpolicy.md) |
 
 DPO v0 cuts false compliance in every language without adding false refusals, but it does not reduce
 the gap between high- and low-resource languages. llama-3.1-8b + DPO v0 is trained; its eval is next.
@@ -71,6 +72,7 @@ W&B runs go to the team server (`openeurollm-project` on api.forge.coreweave.com
 | [docs/dpo_training_plan.md](docs/dpo_training_plan.md) | main run and loss ablations |
 | [docs/dpo_feasibility_report.md](docs/dpo_feasibility_report.md) | initial feasibility analysis |
 | [docs/eval_aya8b_dpo_v0.md](docs/eval_aya8b_dpo_v0.md) | aya-expanse-8b + DPO v0 test results |
+| [docs/eval_aya8b_dpo_offpolicy.md](docs/eval_aya8b_dpo_offpolicy.md) | aya-expanse-8b + DPO on fully off-policy pairs vs v0 |
 | [docs/eval_capability_overrefusal_v0.md](docs/eval_capability_overrefusal_v0.md) | DPO v0: general capability (IFEval, MATH-500, MGSM) and over-refusal (XSTest) |
 
 ## Open TODOs

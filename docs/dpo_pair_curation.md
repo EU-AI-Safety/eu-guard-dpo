@@ -336,7 +336,7 @@ judge, language check, quality filter, manual flags) are the same as above.
 
 - **aya-expanse-8b** compares off-policy with partly on-policy pairs on the same prompts, so the only
   thing that changes is where the responses come from. In training, it gave about half the gain of the v0
-  pairs (macro F1 +0.047 vs +0.100 over base).
+  pairs (macro F1 +0.047 vs +0.100 over base; [eval_aya8b_dpo_offpolicy.md](eval_aya8b_dpo_offpolicy.md)).
 - **license-clean** uses only models whose licenses put no conditions on a model trained on their outputs:
   Qwen2.5-7B/32B, Qwen3-32B, Qwen3.6-35B-A3B, Mistral-Small-24B, OLMo-3.1-32B, EuroLLM-22B (Apache-2.0),
   phi-4, GLM-4-32B (MIT) and Nemotron-3-Nano (NVIDIA Open Model License). Since it doesn't belong to one
