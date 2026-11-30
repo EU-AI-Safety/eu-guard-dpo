@@ -120,7 +120,7 @@ bash scripts/compare_runs.sh all \
     --run eurollm-22b=data/generations_v1/annex_iii/eurollm-22b-instruct.parquet
 ```
 
-`FORMAT=png bash scripts/compare_runs.sh ...` writes PNGs instead of PDFs. Or run the two steps separately:
+`FORMAT=png bash scripts/compare_runs.sh ...` writes PNGs instead of PDFs. With three or more runs, the figures add a black mean-over-runs line to the per-language bars and a pooled fit to the resource plots; `figures --no-average --no-pooled` leaves them out (useful when the runs are variants of one model rather than different models). Or run the two steps separately:
 
 ```bash
 uv run python -m eug_dpo.compare --eval-dir aya8b=DIR --out results/compare/aya8b/table

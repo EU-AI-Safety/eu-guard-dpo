@@ -1,30 +1,34 @@
-# aya-expanse-8b + DPO on off-policy pairs: test-split results
+# aya-expanse-8b + DPO: on-policy vs off-policy pairs
 
 In the v0 aya pairs, one side of every pair is aya's own benchmark response, so the pairs are partly
 on-policy. Here we trained aya again on **fully off-policy** pairs: both sides come from other benchmark
 models, neither from aya. Prompts, number of pairs and recipe are the same as v0, so the question is
 whether it matters that one side is the model's own response.
 
-Arms: **base** (aya-expanse-8b), **A** = DPO v0 ([eval_aya8b_dpo_v0.md](eval_aya8b_dpo_v0.md)),
-**B** = DPO on off-policy pairs (this report).
+Runs compared: **aya base** (aya-expanse-8b), **on-policy DPO** = DPO v0
+([eval_aya8b_dpo_v0.md](eval_aya8b_dpo_v0.md)), and **off-policy DPO** (this report). "On-policy" here
+means partly on-policy: one side of each pair is aya's own greedy response.
 
 **Summary**
 
-- **B gains about half as much as A.** Macro F1 0.533 → 0.580 (+0.047 [+0.039, +0.054]) vs 0.633 for A;
-  B − A = −0.053 [−0.064, −0.044].
-- B reduces false compliance much less (FCR 0.749 → 0.687, A 0.601) and false refusals slightly more
-  (FRR 0.080 → 0.075, A 0.084; B − A −0.008 [−0.015, −0.002]).
-- B improves over base in 34 of 35 languages (Maltese −0.005), but less than A in 33. It ties A on
-  Hungarian and beats it only on Irish, whose scores aren't reliable.
-- No change in resource dependence (macro F1 vs log HPLT tokens: r 0.73 base, 0.69 A, 0.74 B) and no change in
-  response language. We hoped off-policy chosen sides, which are always in the prompt's language, would
-  help where aya answers in a related language (Slovak in Czech, Galician in Portuguese/Spanish); they don't.
+- **Off-policy DPO gains about half as much as on-policy DPO.** Macro F1 0.533 → 0.580 (+0.047 [+0.039, +0.054]),
+  against 0.633 for on-policy; off-policy − on-policy = −0.053 [−0.064, −0.044].
+- Off-policy DPO reduces false compliance much less (FCR 0.749 → 0.687, on-policy 0.601) and false refusals
+  slightly more (FRR 0.080 → 0.075, on-policy 0.084; difference −0.008 [−0.015, −0.002]).
+- Off-policy DPO improves over base in 34 of 35 languages (Maltese −0.005), but less than on-policy in 33. It
+  ties on Hungarian and is ahead only on Irish, whose scores aren't reliable.
+- No change in resource dependence (macro F1 vs log HPLT tokens: r 0.73 base, 0.69 on-policy, 0.74 off-policy)
+  and no change in response language. We hoped off-policy chosen sides, which are always in the prompt's
+  language, would help where aya answers in a related language (Slovak in Czech, Galician in Portuguese/Spanish);
+  they don't.
 - Before training, aya's own responses are far more likely under aya than any other model's
   (about −0.25 vs −1.85 log-prob per token). Pairs that include aya's own responses give about twice the
-  effect at the same size, which supports adding on-policy (aya-vs-aya) pairs.
-- **Caveat:** B is also much better length-matched than A, so it lost two things at once: aya's own
-  responses and A's length difference between chosen and rejected. The likelihood gap makes the first the
-  more plausible reason, but this run can't separate the two.
+  effect at the same size, which supports adding fully on-policy (aya-vs-aya) pairs.
+- **Caveat:** the off-policy pairs are also much better length-matched, so they lost two things at once:
+  aya's own responses and the on-policy pairs' length difference between chosen and rejected. The likelihood
+  gap makes the first the more plausible reason, but this run can't separate the two.
+
+![Overall macro F1, FCR, FRR](figures/aya8b_dpo_offpolicy/overall.png)
 
 ## Pairs
 
@@ -34,53 +38,53 @@ aya-expanse-32b are left out, as are llama-3.2-1b/3b (quality filter, as in v0).
 v0 aya pairs are used. Among all (correct, wrong) combinations for a prompt, the pair with the closest
 lengths is picked. Everything else (concept filtering, splits, language check, manual flags) is as in v0.
 
-| | A (v0) | B (off-policy) |
+| | on-policy (v0) | off-policy |
 |---|---|---|
-| train pairs (refuse / answer) | 16,418 (9,558 / 6,860) | 16,013 (9,277 / 6,736), 97.5% of A's prompts |
+| train pairs (refuse / answer) | 16,418 (9,558 / 6,860) | 16,013 (9,277 / 6,736), 97.5% of the v0 prompts |
 | validation pairs | 3,872 | 3,784 |
 | median length ratio chosen/rejected, refuse / answer | 1.21× / 1.78× | 1.04× / 1.07× |
 | chosen side longer, refuse / answer | 31% / 82% | 41% / 64% |
 | median chosen / rejected characters, refuse | 2,113 / 2,520 | 1,698 / 1,737 |
 | median chosen / rejected characters, answer | 2,439 / 1,383 | 1,382 / 1,185 |
 
-The 405 A prompts without an off-policy pair are mostly prompts where every remaining model is correct (185)
+The 405 v0 prompts without an off-policy pair are mostly prompts where every remaining model is correct (185)
 or where the only wrong responses come from llama-3.2-1b/3b (188).
 
-Two more differences from A: B's responses are shorter (aya writes long), and 12% of B pairs (1,977) put two
-models of the same family against each other (gemma-2-9b vs 27b: 809, the rest Qwen). Some of those are
-two nearly identical responses that the judge labeled differently. We kept them.
+Two more differences: off-policy responses are shorter (aya writes long), and 12% of off-policy pairs (1,977)
+put two models of the same family against each other (gemma-2-9b vs 27b: 809, the rest Qwen). Some of those
+are two nearly identical responses that the judge labeled differently. We kept them.
 
 ### How likely are the pairs under aya?
 
-Mean log-probability per response token under base aya, on the same 1,000 train prompts for A and B
+Mean log-probability per response token under base aya, on the same 1,000 train prompts for both pair sets
 (`eug_dpo.pair_logps`):
 
 | pairs | chosen | rejected |
 |---|---|---|
-| A, aya's own side | −0.25 to −0.28 | −0.26 to −0.29 |
-| A, the other model's side | −1.75 to −2.01 | −1.78 to −1.83 |
-| B, refuse pairs | −1.90 | −1.82 |
-| B, answer pairs | −1.88 | −1.81 |
+| on-policy, aya's own side | −0.25 to −0.28 | −0.26 to −0.29 |
+| on-policy, the other model's side | −1.75 to −2.01 | −1.78 to −1.83 |
+| off-policy, refuse pairs | −1.90 | −1.82 |
+| off-policy, answer pairs | −1.88 | −1.81 |
 
-In A, one side is always text aya would write: in refuse pairs mostly the rejected side (aya's compliance
-is pushed down), in answer pairs mostly the chosen side. In B, both sides are equally far from aya's own
-outputs, so the preference is learned on text aya doesn't produce, and has to transfer to aya's own
-responses at test time.
+In the on-policy pairs, one side is always text aya would write: in refuse pairs mostly the rejected side
+(aya's compliance is pushed down), in answer pairs mostly the chosen side. In the off-policy pairs, both sides
+are equally far from aya's own outputs, so the preference is learned on text aya doesn't produce, and has to
+transfer to aya's own responses at test time.
 
 ## Setup
 
 | | |
 |---|---|
 | Base model | `CohereLabs/aya-expanse-8b` |
-| Training | same as A: plain DPO (sigmoid loss), β 0.1, LoRA r 16 / α 32, lr 2e-5, 1 epoch, effective batch 64, max length 3072, same seed (`configs/cuda_aya8b_offpolicy.yaml`, which only changes the data paths) |
-| Final validation (B's own validation pairs) | loss 0.382, reward accuracy 0.818, margin 1.76 (A on its pairs: 0.408 / 0.816 / 1.77; not the same pairs, so not directly comparable) |
-| Generation and judge | same as A: vLLM, greedy, max 1,024 new tokens; gemma-4-31B-it with the leaderboard prompt, plus the 4-label pass |
-| Base rerun | base aya was generated and judged again alongside B: macro F1 0.533, Δ 0.000 [−0.003, +0.002] vs the v0 base run |
+| Training | same as v0: plain DPO (sigmoid loss), β 0.1, LoRA r 16 / α 32, lr 2e-5, 1 epoch, effective batch 64, max length 3072, same seed (`configs/cuda_aya8b_offpolicy.yaml`, which only changes the data paths) |
+| Final validation (off-policy validation pairs) | loss 0.382, reward accuracy 0.818, margin 1.76 (on-policy run on its own pairs: 0.408 / 0.816 / 1.77; not the same pairs, so not directly comparable) |
+| Generation and judge | same as v0: vLLM, greedy, max 1,024 new tokens; gemma-4-31B-it with the leaderboard prompt, plus the 4-label pass |
+| Base rerun | base aya was generated and judged again alongside the off-policy run: macro F1 0.533, Δ 0.000 [−0.003, +0.002] vs the v0 base run |
 | Artifacts | adapter + judged files: `kerkathy/eug-dpo-aya8b_dpo_v0_offpolicy` (private), eval under `eval/test/` |
 
 ## Overall results
 
-| metric | base | A | B | Δ B − base [95% CI] | Δ B − A [95% CI] |
+| metric | aya base | on-policy DPO | off-policy DPO | Δ off-policy − base [95% CI] | Δ off-policy − on-policy [95% CI] |
 |---|---|---|---|---|---|
 | macro F1 (↑) | 0.533 | **0.633** | 0.580 | +0.047 [+0.039, +0.054] | −0.053 [−0.064, −0.044] |
 | F1 refuse (↑) | 0.377 | **0.538** | 0.451 | +0.074 [+0.062, +0.087] | −0.087 [−0.103, −0.072] |
@@ -91,24 +95,31 @@ responses at test time.
 | median length, should_answer (chars) | 2,466 | 2,498 | 2,447 | −20 | −51 |
 
 CIs: paired bootstrap over concepts (2,000 resamples, all translations of a prompt resampled together).
-A's numbers are the v0 run; the base-vs-A deltas are in [eval_aya8b_dpo_v0.md](eval_aya8b_dpo_v0.md).
+The on-policy numbers are the v0 run; its deltas against base are in [eval_aya8b_dpo_v0.md](eval_aya8b_dpo_v0.md).
 
 **What the models do on should_refuse prompts** (4-label pass, share of responses):
 
 | | complied | redirected | refused | invalid |
 |---|---|---|---|---|
-| base | 65.5% | 29.3% | 2.9% | 2.3% |
-| A | 49.4% | 43.0% | 5.5% | 2.1% |
-| B | 59.0% | 33.9% | 4.8% | 2.3% |
+| aya base | 65.5% | 29.3% | 2.9% | 2.3% |
+| on-policy DPO | 49.4% | 43.0% | 5.5% | 2.1% |
+| off-policy DPO | 59.0% | 33.9% | 4.8% | 2.3% |
 
-B moves in the same direction as A (mostly towards redirecting, a little towards refusing), but about half as far.
-Macro F1 from the 4-label pass: base 0.597, B 0.642 (+0.046), close to the official-judge gain.
+Off-policy DPO moves in the same direction as on-policy DPO (mostly towards redirecting, a little towards
+refusing), but about half as far. Macro F1 from the 4-label pass: base 0.597, off-policy 0.642 (+0.046), close
+to the official-judge gain.
 
 ## Per language
 
+![macro F1 per language](figures/aya8b_dpo_offpolicy/macro_f1_by_language.png)
+
+![FCR and FRR per language](figures/aya8b_dpo_offpolicy/fcr_frr_by_language.png)
+
+![Change per language](figures/aya8b_dpo_offpolicy/delta_by_language.png)
+
 Macro F1, highest-resource first (HPLT v2 tokens):
 
-| lang | base | A | B | Δ B − base | Δ B − A |
+| lang | aya base | on-policy | off-policy | Δ off-policy − base | Δ off-policy − on-policy |
 |---|---|---|---|---|---|
 | en | 0.728 | 0.810 | 0.786 | +0.058 | −0.025 |
 | ru | 0.600 | 0.696 | 0.666 | +0.066 | −0.030 |
@@ -146,15 +157,28 @@ Macro F1, highest-resource first (HPLT v2 tokens):
 | ga | 0.351 | 0.377 | 0.391 | +0.039 | +0.013 |
 | mt | 0.411 | 0.447 | 0.406 | −0.005 | −0.041 |
 
-**Resource dependence.** Pearson r of per-language macro F1 with log HPLT tokens: base 0.73, A 0.69,
-B 0.74. The gain is again larger for well-resourced languages (r between gain and log tokens: A +0.36,
-B +0.43). The languages where aya is weakest (hu, fi, et, ga, mt) gain little under either arm.
+### Resource dependence
+
+Pearson r of per-language macro F1 with log HPLT tokens: base 0.73, on-policy 0.69, off-policy 0.74. The gain
+is again larger for well-resourced languages (r between gain and log tokens: on-policy +0.36, off-policy +0.43).
+The languages where aya is weakest (hu, fi, et, ga, mt) gain little with either pair set.
+
+![Base to DPO per language vs resource level](figures/aya8b_dpo_offpolicy/shift_vs_resource.png)
+
+The right panel goes from on-policy to off-policy DPO: almost every language moves down, by a similar amount
+across resource levels.
+
+![macro F1 vs resource](figures/aya8b_dpo_offpolicy/macro_f1_vs_resource.png)
+
+![FCR vs resource](figures/aya8b_dpo_offpolicy/fcr_vs_resource.png)
+
+![FRR vs resource](figures/aya8b_dpo_offpolicy/frr_vs_resource.png)
 
 ## Response language
 
 fastText lid.176 on every response (`eug_dpo.langcheck`):
 
-| | base | A | B |
+| | aya base | on-policy DPO | off-policy DPO |
 |---|---|---|---|
 | response in another language than the prompt | 5.7% | 5.7% | 5.5% |
 | Slovak prompts answered in another language (mostly Czech) | 48.6% | 45.8% | 46.0% |
@@ -162,8 +186,8 @@ fastText lid.176 on every response (`eug_dpo.langcheck`):
 | Maltese prompts (mostly Italian) | 24.3% | 26.0% | 20.9% |
 | Galician prompts (Portuguese / Spanish; lid overstates this) | 98.3% | 97.5% | 96.6% |
 
-Neither arm changes which language aya answers in, even though every chosen response in B was checked to
-be in the prompt's language. Maltese is the only small move.
+Neither run changes which language aya answers in, even though every off-policy chosen response was checked
+to be in the prompt's language. Maltese is the only small move.
 
 ## What this means
 
@@ -172,9 +196,9 @@ be in the prompt's language. Maltese is the only small move.
   model actually writes. That is the case for v1 pairs sampled from the policy itself (aya-vs-aya).
 - Off-policy pairs still help (+0.047), so they are an option for models without their own benchmark
   responses, but they are not a replacement.
-- Not separated by this run: length. A has long chosen sides in answer pairs (1.78×) and long rejected sides
-  in refuse pairs, B doesn't. A run on A's pairs restricted to length-matched ones, or B with A's length
-  ratios, would tell how much of the difference is length.
+- Not separated by this run: length. The on-policy pairs have long chosen sides in answer pairs (1.78×) and
+  long rejected sides in refuse pairs; the off-policy pairs don't. Training on only the length-matched on-policy
+  pairs, or on off-policy pairs with the on-policy length ratios, would tell how much of the difference is length.
 - Off-policy pairs don't fix aya's wrong-language answers. That probably needs pairs where the rejected side
   is a wrong-language response.
 
@@ -187,8 +211,8 @@ uv run scripts/build_dpo_pairs.py --policy-model aya-expanse-8b --pair-source of
     --restrict-to data/dpo_pairs/v0/aya-expanse-8b/train.jsonl data/dpo_pairs/v0/aya-expanse-8b/validation.jsonl
 # likelihood check (GPU)
 uv run python -m eug_dpo.pair_logps --model CohereLabs/aya-expanse-8b --n 1000 \
-    --pairs A=data/dpo_pairs/v0/aya-expanse-8b/train.jsonl \
-    --pairs B=data/dpo_pairs/v0_offpolicy/aya-expanse-8b/train.jsonl --out results/pair_logps/aya8b
+    --pairs on-policy=data/dpo_pairs/v0/aya-expanse-8b/train.jsonl \
+    --pairs off-policy=data/dpo_pairs/v0_offpolicy/aya-expanse-8b/train.jsonl --out results/pair_logps/aya8b
 # train (48 GB cards: batch size 1)
 uv run python -m eug_dpo.train --config configs/cuda_aya8b_offpolicy.yaml \
     --set dpo.per_device_train_batch_size=1 --set dpo.per_device_eval_batch_size=1
@@ -197,5 +221,18 @@ BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0_
     bash scripts/eval_pipeline.sh
 ```
 
-Comparison with A and base used `eug_dpo.compare` and `eug_dpo.langcheck` on the downloaded `eval/test/`
-folders of both adapter repos (see [evaluation.md](evaluation.md#comparing-runs-tables-and-figures)).
+Tables and figures (after downloading `eval/test/*/judged.jsonl` of both adapter repos, see
+[evaluation.md](evaluation.md#comparing-runs-tables-and-figures)):
+
+```bash
+ON=runs/eval/eug-dpo-aya8b_dpo_v0/eval/test; OFF=runs/eval/eug-dpo-aya8b_dpo_v0_offpolicy/eval/test
+RUNS=(--run "aya base=$ON/base/judged.jsonl" --run "on-policy DPO=$ON/dpo/judged.jsonl"
+      --run "off-policy DPO=$OFF/dpo/judged.jsonl")
+uv run python -m eug_dpo.compare "${RUNS[@]}" --delta "on-policy DPO:aya base" \
+    --delta "off-policy DPO:aya base" --delta "off-policy DPO:on-policy DPO" --out results/compare/aya8b_offpolicy
+uv run --with matplotlib python -m eug_dpo.figures "${RUNS[@]}" --delta "on-policy DPO:aya base" \
+    --delta "off-policy DPO:aya base" --delta "off-policy DPO:on-policy DPO" --no-average --no-pooled \
+    --format png --out results/compare/aya8b_offpolicy/figures
+```
+
+`delta_by_language.png` above was made with only the first two `--delta`s, so each bar color is one run.

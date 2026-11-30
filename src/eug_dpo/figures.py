@@ -107,6 +107,8 @@ class Plotter:
             first = self.lang[self.names[0]]
             self.order = sorted(all_langs, key=lambda c: -(first.get(c, {}).get("macro_f1") or 0))
         self.written = []
+        self.average = True  # black mean-over-runs line in the per-language bar plots
+        self.pooled = True  # black fit over all runs together in the vs-resource plots
 
     def value(self, run, c, k):
         v = self.lang[run].get(c, {}).get(k)
@@ -146,7 +148,7 @@ class Plotter:
         for i, name in enumerate(self.names):
             ys = [self.value(name, c, k) for c in self.order]
             ax.bar(x + (i - (n - 1) / 2) * w, ys, width=w, color=self.color[name], linewidth=0, label=short(name))
-        if n >= 3:
+        if n >= 3 and self.average:
             mean = np.nanmean([[self.value(nm, c, k) for c in self.order] for nm in self.names], axis=0)
             ax.plot(x, mean, color="black", lw=1, marker="o", ms=2, zorder=4, label="average")
         ax.set_xticks(x, [LANGUAGE_NAMES.get(c, c) for c in self.order] if xticks else [])
@@ -213,7 +215,7 @@ class Plotter:
                 for c, xx, yy in zip(np.array(langs)[ok], x_all[ok], y[ok]):
                     ax.annotate(c, (xx, yy), xytext=(2, 1.5), textcoords="offset points", fontsize=4.5,
                                 color=col)
-        if many:
+        if many and self.pooled:
             slope, icpt, r = _fit(np.array(pooled_x), np.array(pooled_y))
             ax.plot(fit_x, slope * np.log10(fit_x) + icpt, color="black", lw=1.8, zorder=4,
                     label=f"pooled (r={r:+.2f})")
@@ -288,6 +290,10 @@ def main() -> None:
     ap.add_argument("--format", default="pdf", choices=["pdf", "png", "svg"])
     ap.add_argument("--sort", default="resource", choices=["resource", "score"],
                     help="language order in bar plots: HPLT tokens (default) or the first run's macro F1")
+    ap.add_argument("--no-average", action="store_true",
+                    help="leave out the mean-over-runs line in the per-language bar plots")
+    ap.add_argument("--no-pooled", action="store_true",
+                    help="leave out the fit over all runs together in the vs-resource plots")
     add_subset_args(ap)
     a = ap.parse_args()
 
@@ -302,6 +308,7 @@ def main() -> None:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     f = Plotter(runs, pairs, out, a.format, a.sort)
+    f.average, f.pooled = not a.no_average, not a.no_pooled
     missing = [c for c in f.order if c not in HPLT_TOKENS]
     if missing:
         print(f"[figures] no HPLT estimate, left out of resource plots: {missing}")
