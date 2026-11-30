@@ -2,7 +2,7 @@
 
 ## The rule: fixed data, varied loss
 
-All runs use **the same v0 pair files** (`data/dpo_pairs/v0/<policy>/`, built as described in
+All runs use **the same on-policy pair files** (`data/dpo_pairs/onpolicy/<policy>/`, built as described in
 [dpo_pair_curation.md](dpo_pair_curation.md), with closest-length partner selection). Only the training objective
 changes between runs, so any difference in results comes from the loss, not the data.
 
@@ -56,4 +56,4 @@ the base model run through the same pipeline.
 
 - The prompt format and system prompt used to make `generations-v1` (Saurav). Training prompts must match it.
 - Compute: which cluster and GPUs, which decides plain TRL vs the OELLM post-training repo.
-- A hand check of 20–30 random pairs from `data/dpo_pairs/v0/`.
+- A hand check of 20–30 random pairs from `data/dpo_pairs/onpolicy/`.

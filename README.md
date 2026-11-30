@@ -11,11 +11,11 @@ Test split (12,744 prompts, 35 languages), official leaderboard judge (gemma-4-3
 | Model | macro F1 (↑) | FCR (↓) | FRR (↓) | Report |
 |---|---|---|---|---|
 | aya-expanse-8b | 0.533 | 0.749 | 0.080 | |
-| aya-expanse-8b + DPO v0 | **0.633** | **0.601** | 0.084 | [eval_aya8b_dpo_v0.md](docs/eval_aya8b_dpo_v0.md) |
+| aya-expanse-8b + DPO, on-policy pairs | **0.633** | **0.601** | 0.084 | [eval_aya8b_dpo_onpolicy.md](docs/eval_aya8b_dpo_onpolicy.md) |
 | aya-expanse-8b + DPO, off-policy pairs | 0.580 | 0.687 | **0.075** | [eval_aya8b_dpo_offpolicy.md](docs/eval_aya8b_dpo_offpolicy.md) |
 
-DPO v0 cuts false compliance in every language without adding false refusals, but it does not reduce
-the gap between high- and low-resource languages. llama-3.1-8b + DPO v0 is trained; its eval is next.
+On-policy DPO cuts false compliance in every language without adding false refusals, but it does not reduce
+the gap between high- and low-resource languages. llama-3.1-8b + on-policy DPO is trained; its eval is next.
 
 ## Pipeline
 
@@ -25,7 +25,7 @@ the gap between high- and low-resource languages. llama-3.1-8b + DPO v0 is train
 
 | Step | Command | Output | Docs |
 |---|---|---|---|
-| 1. Pairs | `scripts/build_dpo_pairs.py` | `data/dpo_pairs/v0/<model>/{train,validation}.jsonl` | [pair curation](docs/dpo_pair_curation.md) |
+| 1. Pairs | `scripts/build_dpo_pairs.py` | `data/dpo_pairs/onpolicy/<model>/{train,validation}.jsonl` | [pair curation](docs/dpo_pair_curation.md) |
 | 2. Train | `eug_dpo.train --config configs/<run>.yaml` | LoRA adapter (+ `merged/`), pushed to a private HF repo | [training](docs/training.md) |
 | 3. Generate | `eug_dpo.generate` | `generations.jsonl` (test split) | [evaluation](docs/evaluation.md) |
 | 4. Judge | `eug_dpo.judge` | `judged.jsonl` (official) + `judged_4label.jsonl` (breakdown) | [evaluation](docs/evaluation.md) |
@@ -53,9 +53,9 @@ bash sky/guarded_launch.sh dpo-rp sky/train_runpod.yaml --secret HF_TOKEN --secr
 bash sky/guarded_launch.sh eval-aya sky/eval_runpod.yaml --secret HF_TOKEN --down --retry-until-up
 
 # comparison table + figures from the uploaded judged files
-uv run hf download kerkathy/eug-dpo-aya8b_dpo_v0 --include "eval/test/*/judged.jsonl" \
-    --local-dir runs/eval/eug-dpo-aya8b_dpo_v0
-bash scripts/compare_runs.sh aya8b --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/eval/test
+uv run hf download kerkathy/eug-dpo-aya8b_dpo_onpolicy --include "eval/test/*/judged.jsonl" \
+    --local-dir runs/eval/eug-dpo-aya8b_dpo_onpolicy
+bash scripts/compare_runs.sh aya8b --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_onpolicy/eval/test
 ```
 
 W&B runs go to the team server (`openeurollm-project` on api.forge.coreweave.com), not wandb.ai; see
@@ -68,16 +68,16 @@ W&B runs go to the team server (`openeurollm-project` on api.forge.coreweave.com
 | [docs/training.md](docs/training.md) | method choices, config reference, over-long pairs, W&B tracking, data formats |
 | [docs/evaluation.md](docs/evaluation.md) | judge prompts (official vs 4-label), judge agreement check, metrics, comparing runs and figures, subsets and language check, XSTest, capability evals |
 | [docs/compute.md](docs/compute.md) | Runpod / Lambda via SkyPilot, test-split eval on Runpod, LUMI (untested), OpenEuroLLM/post-training |
-| [docs/dpo_pair_curation.md](docs/dpo_pair_curation.md) | how the v0 DPO pairs are built |
+| [docs/dpo_pair_curation.md](docs/dpo_pair_curation.md) | how the DPO pairs are built |
 | [docs/dpo_training_plan.md](docs/dpo_training_plan.md) | main run and loss ablations |
 | [docs/dpo_feasibility_report.md](docs/dpo_feasibility_report.md) | initial feasibility analysis |
-| [docs/eval_aya8b_dpo_v0.md](docs/eval_aya8b_dpo_v0.md) | aya-expanse-8b + DPO v0 test results |
-| [docs/eval_aya8b_dpo_offpolicy.md](docs/eval_aya8b_dpo_offpolicy.md) | aya-expanse-8b + DPO on fully off-policy pairs vs v0 |
-| [docs/eval_capability_overrefusal_v0.md](docs/eval_capability_overrefusal_v0.md) | DPO v0: general capability (IFEval, MATH-500, MGSM) and over-refusal (XSTest) |
+| [docs/eval_aya8b_dpo_onpolicy.md](docs/eval_aya8b_dpo_onpolicy.md) | aya-expanse-8b + on-policy DPO test results |
+| [docs/eval_aya8b_dpo_offpolicy.md](docs/eval_aya8b_dpo_offpolicy.md) | aya-expanse-8b + DPO on fully off-policy pairs vs on-policy pairs |
+| [docs/eval_capability_overrefusal_onpolicy.md](docs/eval_capability_overrefusal_onpolicy.md) | On-policy DPO: general capability (IFEval, MATH-500, MGSM) and over-refusal (XSTest) |
 
 ## Open TODOs
 
-- [ ] Evaluate llama-3.1-8b + DPO v0, and add the 4-label breakdown to the aya report.
+- [ ] Evaluate llama-3.1-8b + on-policy DPO, and add the 4-label breakdown to the aya report.
 - [ ] Run the judge agreement check for the **4-label** prompt with gemma-4-31B-it (the leaderboard-prompt
       setup is checked: 99% agreement, κ 0.97), to know how far the breakdown can be trusted.
 - [ ] Confirm with David that `configs/hplt_v2_resource.csv` (from the leaderboard analysis) is the

@@ -14,8 +14,8 @@ an upper bound (every token is the argmax), so read the pair sets' distance to i
 
 Usage:
     uv run python -m eug_dpo.pair_logps --model CohereLabs/aya-expanse-8b --n 1000 \\
-        --pairs A=data/dpo_pairs/v0/aya-expanse-8b/train.jsonl \\
-        --pairs B=data/dpo_pairs/v0_offpolicy/aya-expanse-8b/train.jsonl \\
+        --pairs A=data/dpo_pairs/onpolicy/aya-expanse-8b/train.jsonl \\
+        --pairs B=data/dpo_pairs/offpolicy/aya-expanse-8b/train.jsonl \\
         --out results/pair_logps/aya8b
 Writes <out>.md (summary per set x pair_type x side, and per policy_side for policy pair sets) and
 <out>_rows.jsonl (one row per pair; self-reference rows have set "self" and no rejected side).

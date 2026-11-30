@@ -6,13 +6,13 @@ that resamples *concepts* (an English source prompt with all its translations), 
 
 Usage:
     # one model: base vs DPO from an eval_pipeline.sh output dir
-    uv run python -m eug_dpo.compare --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/test \\
+    uv run python -m eug_dpo.compare --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_onpolicy/test \\
         --out results/compare/aya8b
 
     # more models later, plus leaderboard models from generations-v1 as reference rows
     uv run python -m eug_dpo.compare \\
-        --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/test \\
-        --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_v0/test \\
+        --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_onpolicy/test \\
+        --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_onpolicy/test \\
         --run qwen3.6=data/generations_v1/annex_iii/qwen3.6-35b-a3b.parquet \\
         --out results/compare/all
 

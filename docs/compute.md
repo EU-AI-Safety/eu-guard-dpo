@@ -14,7 +14,7 @@ output dir and takes everything else from `cuda_aya8b.yaml` (`base:`), so a chan
 | `sky/train_runpod.yaml` | Runpod | NVIDIA GPU with >= 48 GB, tried in a fixed order, faster cards first (H100, L40S, RTX6000-Ada, A100-80GB, RTX A6000, A40); 48 GB cards use 1 pair/device. Secure Cloud only, launched with `--retry-until-up` via `sky/guarded_launch.sh` (deletes pods that never get SSH; Ctrl+C before the pod is up cancels + deletes); 60 GB pod disk; `sky stop` not supported, only `sky down`. Pilot: `bash sky/launch_pilot.sh` |
 | `sky/eval_runpod.yaml` | Runpod | test-split eval of one adapter vs its base model (`scripts/eval_pipeline.sh`), one NVIDIA GPU with >= 80 GB, 150 GB pod disk. See [Test-split eval on Runpod](#test-split-eval-on-runpod) |
 
-The two training tasks sync the repo, copy the git-ignored data (`data/dpo_pairs/v0/`, `data/eu_guard_v1/`), run
+The two training tasks sync the repo, copy the git-ignored data (`data/dpo_pairs/onpolicy/`, `data/eu_guard_v1/`), run
 `uv sync`, check CUDA, and train. Usage is in each file's header. In short:
 
 ```bash
@@ -57,14 +57,14 @@ the files still in progress.
 bash sky/guarded_launch.sh eval-aya sky/eval_runpod.yaml --secret HF_TOKEN --env LIMIT=200 \
     --down --retry-until-up                                                              # pilot
 bash sky/guarded_launch.sh eval-aya sky/eval_runpod.yaml --secret HF_TOKEN --down --retry-until-up
-# llama: --env BASE_MODEL=meta-llama/Llama-3.1-8B-Instruct --env ADAPTER_REPO=kerkathy/eug-dpo-llama8b_dpo_v0
+# llama: --env BASE_MODEL=meta-llama/Llama-3.1-8B-Instruct --env ADAPTER_REPO=kerkathy/eug-dpo-llama8b_dpo_onpolicy
 ```
 
 ### By hand
 
 1. Accept the model licenses on Hugging Face (aya-expanse-8b, Llama-3.1-8B-Instruct are gated), then on
    the instance: `export HF_TOKEN=...`, `uv run wandb login --host=https://api.forge.coreweave.com`.
-2. Copy the code and the (git-ignored) data: `data/dpo_pairs/v0/` and `data/eu_guard_v1/`. Keep
+2. Copy the code and the (git-ignored) data: `data/dpo_pairs/onpolicy/` and `data/eu_guard_v1/`. Keep
    `runs/` on persistent storage (Lambda filesystem, Runpod `/workspace` volume), since instance disks
    are lost on terminate.
 3. `uv sync && uv run pytest -q`

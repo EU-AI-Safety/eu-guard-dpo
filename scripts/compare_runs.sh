@@ -9,10 +9,10 @@
 #   --delta RUN:BASELINE     extra delta column / plot
 #
 # Examples:
-#   bash scripts/compare_runs.sh aya8b --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/test
+#   bash scripts/compare_runs.sh aya8b --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_onpolicy/test
 #   bash scripts/compare_runs.sh all \
-#       --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/test \
-#       --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_v0/test \
+#       --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_onpolicy/test \
+#       --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_onpolicy/test \
 #       --run qwen3.6=data/generations_v1/annex_iii/qwen3.6-35b-a3b.parquet
 #
 # Set FORMAT=png for PNG figures (default pdf).

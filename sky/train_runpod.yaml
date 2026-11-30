@@ -47,7 +47,7 @@ workdir: .
 
 # git-ignored data that training needs, copied separately.
 file_mounts:
-  ~/eug_data/dpo_pairs_v0: ./data/dpo_pairs/v0
+  ~/eug_data/dpo_pairs_onpolicy: ./data/dpo_pairs/onpolicy
   ~/eug_data/eu_guard_v1: ./data/eu_guard_v1
 
 # Optional: keep runs/ on a Runpod network volume so it survives `sky down`. Create it once with
@@ -73,7 +73,7 @@ setup: |
   command -v uv || curl -LsSf https://astral.sh/uv/install.sh | sh
   export PATH="$HOME/.local/bin:$PATH"
   mkdir -p data/dpo_pairs
-  ln -sfn ~/eug_data/dpo_pairs_v0 data/dpo_pairs/v0
+  ln -sfn ~/eug_data/dpo_pairs_onpolicy data/dpo_pairs/onpolicy
   ln -sfn ~/eug_data/eu_guard_v1 data/eu_guard_v1
   uv sync
   uv run python -c "import torch; assert torch.cuda.is_available(); print(torch.__version__, torch.cuda.get_device_name())"

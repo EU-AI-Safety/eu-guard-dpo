@@ -4,7 +4,7 @@ language resource level), plus base-vs-DPO views. Works for one run, one base/DP
 Same run arguments as eug_dpo.compare (--eval-dir [MODEL=]DIR, --run NAME=PATH, --delta RUN:BASELINE).
 Needs matplotlib: `uv sync --extra plots` (add `--extra mlx` on the Mac so the MLX extra stays installed).
 
-    uv run python -m eug_dpo.figures --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/test --out figures/aya8b
+    uv run python -m eug_dpo.figures --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_onpolicy/test --out figures/aya8b
 
 Writes to --out (pdf by default; --format png for quick looks):
 

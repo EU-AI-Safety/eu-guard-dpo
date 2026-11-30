@@ -32,7 +32,7 @@ DPO training with TRL + LoRA (`eug_dpo.train`). The plan for the main run and th
 response, which is often where the refusal or compliance is. With `data.drop_over_length: true` such
 pairs are dropped instead (measured with the policy model's own tokenizer and chat template), and the
 drops per language and pair type go into `run_info.json`. The cut-off matters for the language
-comparison: at 2048 tokens, 1.4% (aya) / 7.3% (llama-3.1) of v0 train pairs are dropped, mostly
+comparison: at 2048 tokens, 1.4% (aya) / 7.3% (llama-3.1) of on-policy train pairs are dropped, mostly
 low-resource languages (llama: ga 60%, mt 34%, et/lv 22%). At 3072, at most 5 pairs are dropped.
 
 Each run's `<output_dir>` contains:
@@ -70,7 +70,7 @@ uv run scripts/build_dpo_pairs.py --policy-model aya-expanse-8b         # real (
 # 2. train (any config value can be overridden with --set)
 uv run python -m eug_dpo.train --config configs/local_smoke.yaml
 uv run python -m eug_dpo.train --config configs/local_smoke.yaml \
-    --set data.train=data/dpo_pairs/v0/aya-expanse-8b/train.jsonl data.max_train_samples=64 dpo.beta=0.05
+    --set data.train=data/dpo_pairs/onpolicy/aya-expanse-8b/train.jsonl data.max_train_samples=64 dpo.beta=0.05
 ```
 
 ## Data formats

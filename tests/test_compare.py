@@ -27,7 +27,7 @@ def _judged(seed: int, p_correct: float, n_concepts: int = 30, langs=("en", "de"
 
 @pytest.fixture
 def eval_dir(tmp_path):
-    d = tmp_path / "eug-dpo-m_v0" / "test"
+    d = tmp_path / "eug-dpo-m_onpolicy" / "test"
     write_jsonl(d / "base" / "judged.jsonl", _judged(0, 0.55))
     write_jsonl(d / "dpo" / "judged.jsonl", _judged(1, 0.8))
     return d
@@ -45,16 +45,16 @@ def test_counts_match_score_metrics(eval_dir):
 
 def test_eval_dir_names_pairs_and_bootstrap(eval_dir):
     rs, pairs = runs.parse_runs([], [str(eval_dir)])
-    assert [r.name for r in rs] == ["eug-dpo-m_v0-base", "eug-dpo-m_v0-dpo"]
-    assert pairs == [("eug-dpo-m_v0-dpo", "eug-dpo-m_v0-base")]
+    assert [r.name for r in rs] == ["eug-dpo-m_onpolicy-base", "eug-dpo-m_onpolicy-dpo"]
+    assert pairs == [("eug-dpo-m_onpolicy-dpo", "eug-dpo-m_onpolicy-base")]
     res = compare.build(rs, pairs, n_boot=300, seed=0)
-    d = res["deltas"]["eug-dpo-m_v0-dpo vs eug-dpo-m_v0-base"]["overall"]["macro_f1"]
+    d = res["deltas"]["eug-dpo-m_onpolicy-dpo vs eug-dpo-m_onpolicy-base"]["overall"]["macro_f1"]
     assert d["delta"] > 0 and d["ci95"][0] <= d["delta"] <= d["ci95"][1]
     md = compare.to_markdown(res, 300)
-    assert "Δ eug-dpo-m_v0-dpo − eug-dpo-m_v0-base" in md and "Maltese (mt)" in md
+    assert "Δ eug-dpo-m_onpolicy-dpo − eug-dpo-m_onpolicy-base" in md and "Maltese (mt)" in md
     # unknown language code: kept in tables, skipped in resource correlations
     assert "xx" in res["languages"]
-    assert res["runs"]["eug-dpo-m_v0-base"]["resource"]["macro_f1"]["n_languages"] == 3
+    assert res["runs"]["eug-dpo-m_onpolicy-base"]["resource"]["macro_f1"]["n_languages"] == 3
 
 
 def test_align_and_default_pairs(tmp_path):

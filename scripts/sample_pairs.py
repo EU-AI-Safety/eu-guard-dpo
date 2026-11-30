@@ -4,7 +4,7 @@ Usage:
     python3 scripts/sample_pairs.py --n 20 --seed 1 --out results/pair_review_sample.md
     python3 scripts/sample_pairs.py --policy-model aya-expanse-8b --n 30 --out results/aya_review.md
 
-Samples uniformly from data/dpo_pairs/v0/<policy>/<split>.jsonl (all policies unless --policy-model is
+Samples uniformly from data/dpo_pairs/onpolicy/<policy>/<split>.jsonl (all policies unless --policy-model is
 given; split defaults to train). Standard library only.
 """
 import argparse
@@ -13,7 +13,7 @@ import random
 from pathlib import Path
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--pairs-dir", default="data/dpo_pairs/v0")
+ap.add_argument("--pairs-dir", default="data/dpo_pairs/onpolicy")
 ap.add_argument("--policy-model", nargs="*", default=None, help="default: every policy under --pairs-dir")
 ap.add_argument("--split", default="train")
 ap.add_argument("--n", type=int, default=20, help="total pairs, split evenly across policies")

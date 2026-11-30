@@ -14,20 +14,20 @@ With --pair-source offpolicy, the policy's response is never used: both sides co
 
 Usage (see docs/dpo_pair_curation.md for the full rationale):
     uv run scripts/build_dpo_pairs.py --policy-model aya-expanse-8b
-    uv run scripts/build_dpo_pairs.py --policy-model llama-3.1-8b-instruct --k 2 --out data/dpo_pairs/v0_k2
+    uv run scripts/build_dpo_pairs.py --policy-model llama-3.1-8b-instruct --k 2 --out data/dpo_pairs/onpolicy_k2
     # a policy outside the 17 benchmark models: its own judged generations (scripts/policy_gen_pipeline.sh);
     # partners are then all 17 benchmark models (minus the --exclude-* options)
     uv run scripts/build_dpo_pairs.py --policy-model prelude-9b-sft-excellent-v0.2 \
         --policy-file data/policy_gens/prelude-9b-sft-excellent-v0.2/judged.jsonl
-    # fully off-policy pairs for aya, on the same prompts as its v0 pairs, without any aya model
+    # fully off-policy pairs for aya, on the same prompts as its on-policy pairs, without any aya model
     uv run scripts/build_dpo_pairs.py --policy-model aya-expanse-8b --pair-source offpolicy \
-        --exclude-partners aya-expanse-32b --out data/dpo_pairs/v0_offpolicy \
-        --restrict-to data/dpo_pairs/v0/aya-expanse-8b/train.jsonl data/dpo_pairs/v0/aya-expanse-8b/validation.jsonl
+        --exclude-partners aya-expanse-32b --out data/dpo_pairs/offpolicy \
+        --restrict-to data/dpo_pairs/onpolicy/aya-expanse-8b/train.jsonl data/dpo_pairs/onpolicy/aya-expanse-8b/validation.jsonl
     # off-policy pairs from license-clean models only (no aya, gemma-2, llama-3.1); with --pair-source
     # offpolicy, --policy-model may be any name, it only names the pair set
     uv run scripts/build_dpo_pairs.py --policy-model license-clean --pair-source offpolicy \
         --exclude-partners aya-expanse-8b aya-expanse-32b gemma-2-9b-it gemma-2-27b-it llama-3.1-8b-instruct \
-        --out data/dpo_pairs/v0_offpolicy
+        --out data/dpo_pairs/offpolicy
 
 Inputs : data/generations_v1/annex_iii/<model>.parquet  (scripts/download_generations.py)
          [--policy-file judged.jsonl                   (eug_dpo.generate + eug_dpo.judge, leaderboard prompt)]
@@ -98,13 +98,13 @@ def parse_args() -> argparse.Namespace:
                     help="how to pick among eligible partners: 'least-used' balances partner models; "
                          "'closest-length' picks the response closest in length to the policy's")
     ap.add_argument("--pair-source", choices=["policy", "offpolicy"], default="policy",
-                    help="'policy': one side is the policy's own response (v0); 'offpolicy': both sides "
+                    help="'policy': one side is the policy's own response (on-policy); 'offpolicy': both sides "
                          "come from partner models and the policy's response is never used")
     ap.add_argument("--restrict-to", nargs="*", default=[],
                     help="pair files (jsonl); only rows whose example_id appears in one of them are used, "
                          "e.g. to build off-policy pairs on exactly the prompts of an existing pair set")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", default="data/dpo_pairs/v0")
+    ap.add_argument("--out", default="data/dpo_pairs/onpolicy")
     return ap.parse_args()
 
 

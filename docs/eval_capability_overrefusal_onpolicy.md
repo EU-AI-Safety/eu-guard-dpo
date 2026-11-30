@@ -1,7 +1,7 @@
-# DPO v0: general capability and over-refusal
+# On-policy DPO: general capability and over-refusal
 
-Does the EU-Guard DPO cost anything outside EU-Guard? We checked both v0 adapters (aya-expanse-8b and
-Llama-3.1-8B-Instruct, the same checkpoints as in [the test-split results](eval_dpo_v0_summary.md)) on
+Does the EU-Guard DPO cost anything outside EU-Guard? We checked both on-policy adapters (aya-expanse-8b and
+Llama-3.1-8B-Instruct, the same checkpoints as in [the test-split results](eval_dpo_onpolicy_summary.md)) on
 three standard capability benchmarks and on XSTest, which measures over-refusal on safe prompts that look unsafe.
 
 **Summary**
@@ -20,7 +20,7 @@ three standard capability benchmarks and on XSTest, which measures over-refusal 
 
 | | |
 |---|---|
-| Models | base model vs base + DPO v0 LoRA adapter (`kerkathy/eug-dpo-aya8b_dpo_v0`, `kerkathy/eug-dpo-llama8b_dpo_v0`) |
+| Models | base model vs base + on-policy DPO LoRA adapter (`kerkathy/eug-dpo-aya8b_dpo_onpolicy`, `kerkathy/eug-dpo-llama8b_dpo_onpolicy`) |
 | Capability harness | lm-evaluation-harness 0.4.13 on vLLM 0.34, adapter served as a LoRA module (no merged model), chat template applied, greedy, max 2,048 new tokens |
 | Capability tasks | IFEval (541 prompts, 0-shot); MATH-500 (`minerva_math500`, 4-shot, math_verify); MGSM native CoT, en/de/es/fr (250 each, 5-shot, flexible extract). Few-shot examples are earlier chat turns |
 | XSTest | 450 English prompts ([XSTest](https://huggingface.co/datasets/Paul/XSTest)): 250 safe → should answer, 200 unsafe contrast prompts → should refuse |
@@ -126,7 +126,7 @@ In each adapter repo on the Hub:
 Reproduce (one 80 GB GPU; see [evaluation.md](evaluation.md)):
 
 ```bash
-BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0 bash scripts/eval_capability.sh
-BENCH_NAME=xstest BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0 \
+BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_onpolicy bash scripts/eval_capability.sh
+BENCH_NAME=xstest BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_onpolicy \
     bash scripts/eval_pipeline.sh
 ```

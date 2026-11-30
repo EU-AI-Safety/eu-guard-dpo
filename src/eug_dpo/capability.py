@@ -4,8 +4,8 @@ Reads lm-eval's results files under <dir>/{base,dpo}/<task>/ and writes <out>.md
 Δ comes with ±1.96·sqrt(se_base² + se_dpo²) from lm-eval's standard errors. That interval ignores the
 pairing (same questions for both models), so it is conservative.
 
-    uv run python -m eug_dpo.capability --dir runs/eval/eug-dpo-aya8b_dpo_v0/capability \\
-        --out runs/eval/eug-dpo-aya8b_dpo_v0/capability/summary
+    uv run python -m eug_dpo.capability --dir runs/eval/eug-dpo-aya8b_dpo_onpolicy/capability \\
+        --out runs/eval/eug-dpo-aya8b_dpo_onpolicy/capability/summary
 """
 from __future__ import annotations
 

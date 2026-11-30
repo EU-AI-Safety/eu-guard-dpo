@@ -10,9 +10,9 @@ Usage:
     # a vLLM server (OpenAI-compatible API): base model and LoRA adapters served side by side, so base and
     # DPO responses come from the same engine and settings (see scripts/eval_pipeline.sh)
     vllm serve CohereLabs/aya-expanse-8b --generation-config vllm --enable-lora --max-lora-rank 16 \
-        --lora-modules dpo=runs/aya8b_dpo_v0/adapter
-    uv run python -m eug_dpo.generate --backend server --model dpo --adapter kerkathy/eug-dpo-aya8b_dpo_v0 \
-        --out runs/eval/aya8b_dpo_v0/dpo/generations.jsonl
+        --lora-modules dpo=runs/aya8b_dpo_onpolicy/adapter
+    uv run python -m eug_dpo.generate --backend server --model dpo --adapter kerkathy/eug-dpo-aya8b_dpo_onpolicy \
+        --out runs/eval/aya8b_dpo_onpolicy/dpo/generations.jsonl
     # Apple silicon (MLX backend; 4-bit base + optional LoRA adapter from mlx_lm_lora.train)
     uv run --extra mlx python -m eug_dpo.generate --backend mlx --model mlx-community/aya-expanse-8b-4bit \
         --adapter runs/mlx_aya8b/adapters --out runs/mlx_aya8b/eval/generations.jsonl

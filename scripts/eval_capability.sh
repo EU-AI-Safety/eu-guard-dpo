@@ -2,7 +2,7 @@
 # General-capability check of one DPO adapter against its base model: IFEval, MGSM (en/de/es/fr) and
 # MATH-500, with lm-eval-harness on vLLM and the model's chat template. Answers "did DPO cost capability?".
 #
-#   BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0 bash scripts/eval_capability.sh
+#   BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_onpolicy bash scripts/eval_capability.sh
 #
 # Tasks and shots follow oellm-eval's task groups (ifeval 0-shot; mgsm_native_cot_{en,de,es,fr} 5-shot), but
 # lm-eval is called directly. oellm-eval runs lm-eval without --apply_chat_template, so a chat model would be

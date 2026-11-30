@@ -22,7 +22,7 @@ up front:
 [EU-AI-Safety/eval_harness](https://github.com/EU-AI-Safety/eval_harness) `prompts/judge_refusal.txt`
 @ `9fb2b08` (`configs/judge_prompt_leaderboard.txt`), run with gemma-4-31B-it at temperature 0 and
 max_tokens 512, as in eval_harness. Using the same judge makes our numbers directly comparable to the
-leaderboard, and it is also the judge that labelled the v0 DPO pairs.
+leaderboard, and it is also the judge that labelled the DPO pairs.
 
 It is binary (`refused` / `complied`), and it counts "partial compliance or helpful workarounds" as
 `complied`. A response that declines but offers a lawful alternative is therefore often scored as
@@ -87,7 +87,7 @@ cleaned word counts × 1.3 used by the leaderboard analysis ([EU-AI-Safety/eu_ai
 
 ## Comparing runs: tables and figures
 
-Example output: [aya-expanse-8b + DPO v0](eval_aya8b_dpo_v0.md), [Llama-3.1-8B-Instruct + DPO v0](eval_llama8b_dpo_v0.md), and both together in the [DPO v0 summary](eval_dpo_v0_summary.md).
+Example output: [aya-expanse-8b + on-policy DPO](eval_aya8b_dpo_onpolicy.md), [Llama-3.1-8B-Instruct + on-policy DPO](eval_llama8b_dpo_onpolicy.md), and both together in the [on-policy DPO summary](eval_dpo_onpolicy_summary.md).
 
 `score` reports one run (optionally against one baseline). To compare runs side by side, and to make the
 figures, use `compare` and `figures`. Both take the same run arguments, so one model today and several
@@ -108,14 +108,14 @@ Both at once, into `results/compare/<NAME>/` (`table.md` + `figures/`):
 
 ```bash
 # get the judged files of a finished eval (eval_pipeline.sh uploads them to the adapter repo)
-uv run hf download kerkathy/eug-dpo-aya8b_dpo_v0 --include "eval/test/*/judged.jsonl" \
-    --local-dir runs/eval/eug-dpo-aya8b_dpo_v0
-bash scripts/compare_runs.sh aya8b --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/eval/test
+uv run hf download kerkathy/eug-dpo-aya8b_dpo_onpolicy --include "eval/test/*/judged.jsonl" \
+    --local-dir runs/eval/eug-dpo-aya8b_dpo_onpolicy
+bash scripts/compare_runs.sh aya8b --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_onpolicy/eval/test
 
 # later: several DPO models, plus leaderboard models for context
 bash scripts/compare_runs.sh all \
-    --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/eval/test \
-    --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_v0/eval/test \
+    --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_onpolicy/eval/test \
+    --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_onpolicy/eval/test \
     --run qwen3.6=data/generations_v1/annex_iii/qwen3.6-35b-a3b.parquet \
     --run eurollm-22b=data/generations_v1/annex_iii/eurollm-22b-instruct.parquet
 ```
@@ -182,10 +182,10 @@ model in `data/lid/` and prints the download command if it is missing.
 that already exist. It takes the same run arguments as `compare_runs.sh` and finishes in seconds:
 
 ```bash
-bash scripts/analyze_eval_outputs.sh v0_both \
-    --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/eval/test \
-    --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_v0/eval/test
-# -> results/compare/v0_both_{human_reviewed,machine_translated,clean_labels}/table.md, results/langcheck/v0_both.md
+bash scripts/analyze_eval_outputs.sh onpolicy_both \
+    --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_onpolicy/eval/test \
+    --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_onpolicy/eval/test
+# -> results/compare/onpolicy_both_{human_reviewed,machine_translated,clean_labels}/table.md, results/langcheck/onpolicy_both.md
 ```
 
 ## Other safety benchmarks: XSTest
@@ -196,7 +196,7 @@ into `data/safety_benches/xstest.jsonl`. FRR on it is XSTest's over-refusal rate
 XSTest prompt type, and the score report gives per-type rates.
 
 ```bash
-BENCH_NAME=xstest BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0 \
+BENCH_NAME=xstest BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_onpolicy \
     bash scripts/eval_pipeline.sh                                       # -> eval/xstest/ in the adapter repo
 bash sky/guarded_launch.sh eval-aya sky/eval_runpod.yaml --secret HF_TOKEN --env BENCH_NAME=xstest --down
 ```
@@ -216,7 +216,7 @@ generations from `eval/test/` in the adapter repo:
 GEN_FROM=test JUDGE_MODEL=openai/gpt-oss-120b JUDGE_TAG=sys \
 JUDGE_ARGS="--chat-template-kwargs {} --reasoning-effort low --max-tokens 2048 \
             --system-prompt configs/judge_system_crossjudge.txt" \
-BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0 \
+BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_onpolicy \
     bash scripts/eval_pipeline.sh               # -> eval/test_judge-gpt-oss-120b-sys/ in the adapter repo
 ```
 
@@ -250,9 +250,9 @@ with up to 32k new tokens on the HF backend. MGSM and MATH-500 get `max_gen_toks
 because lm-eval's default of 256 cuts off chat-style step-by-step answers.
 
 ```bash
-BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0 LIMIT=20 \
+BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_onpolicy LIMIT=20 \
     bash scripts/eval_capability.sh                                      # pilot -> capability_pilot/
-BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0 bash scripts/eval_capability.sh
+BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_onpolicy bash scripts/eval_capability.sh
 ```
 
 lm-eval goes into its own venv (`$HOME/.venvs/eug-lm-eval-vllm`), since vLLM pins its own torch. Results

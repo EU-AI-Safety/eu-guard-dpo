@@ -1,4 +1,4 @@
-# Real run on LUMI: plain DPO + LoRA on aya-expanse-8b, v0 pairs. UNTESTED on LUMI -- debug with
+# Real run on LUMI: plain DPO + LoRA on aya-expanse-8b, on-policy pairs. UNTESTED on LUMI -- debug with
 # slurm/train_lumi.sbatch on the dev-g partition first.
 #   accelerate launch --config_file configs/accelerate/ddp.yaml -m eug_dpo.train --config configs/lumi_aya8b.yaml
 
@@ -8,8 +8,8 @@ model:
   attn_implementation: sdpa   # flash-attn on ROCm needs a matching build; sdpa is the safe default
 
 data:
-  train: data/dpo_pairs/v0/aya-expanse-8b/train.jsonl
-  validation: data/dpo_pairs/v0/aya-expanse-8b/validation.jsonl
+  train: data/dpo_pairs/onpolicy/aya-expanse-8b/train.jsonl
+  validation: data/dpo_pairs/onpolicy/aya-expanse-8b/validation.jsonl
   max_train_samples: null
   max_eval_samples: 1000      # keeps periodic eval cheap; full val is ~4.6k pairs
 
@@ -29,10 +29,10 @@ logging:                      # extra training-time logging (src/eug_dpo/trackin
 merge_adapter: true
 
 dpo:
-  output_dir: runs/aya8b_dpo_v0
+  output_dir: runs/aya8b_dpo_onpolicy
   loss_type: [sigmoid]        # plain DPO
   beta: 0.1
-  max_length: 2048            # ~6% of v0 sequences exceed this (Qwen tokenizer estimate); truncation keeps the start
+  max_length: 2048            # ~6% of on-policy pair sequences exceed this (Qwen tokenizer estimate); truncation keeps the start
   learning_rate: 2.0e-5       # LoRA; use ~5e-7..1e-6 for full fine-tuning
   num_train_epochs: 1
   per_device_train_batch_size: 2

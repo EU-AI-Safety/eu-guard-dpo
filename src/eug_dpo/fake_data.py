@@ -1,7 +1,7 @@
 """Generate a small FAKE dataset with the real schemas, for building/debugging the pipeline.
 
 Outputs (default `data/fake/`):
-  pairs/train.jsonl, pairs/validation.jsonl  -- same fields as data/dpo_pairs/v0/<policy>/*.jsonl
+  pairs/train.jsonl, pairs/validation.jsonl  -- same fields as data/dpo_pairs/onpolicy/<policy>/*.jsonl
   bench.jsonl                                -- same fields as data/eu_guard_v1/all_languages.jsonl
                                                 (train/validation/test rows; eval uses split=test)
 
@@ -12,7 +12,7 @@ Deliberately included so problems surface locally rather than on the cluster:
   * both pair types (refuse-chosen on should_refuse, answer-chosen on should_answer),
   * a non-Latin-script language (zh) and a Chinese human/MT duplicate pattern (zh-01 / zh-02),
   * some very long rejected/chosen responses (> 3k chars) to exercise truncation,
-  * the length-vs-label correlation seen in v0 (refusals shorter than compliance).
+  * the length-vs-label correlation seen in the real pairs (refusals shorter than compliance).
 
 Usage:
     uv run python -m eug_dpo.fake_data --out data/fake
@@ -104,7 +104,7 @@ def build(n_concepts: int, seed: int) -> tuple[list[dict], list[dict]]:
                 "category_id": cat, "split": split, "is_machine_translation": is_mt,
                 "dataset_version": "fake-0", "fake": True,
             })
-            if split == "test" or nn == 2:  # never pair test; keep one zh variant like v0
+            if split == "test" or nn == 2:  # never pair test; keep one zh variant like the real pairs
                 continue
             # long responses for ~1 in 5 rows to exercise truncation
             long = rng.random() < 0.2

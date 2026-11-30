@@ -5,7 +5,7 @@ from eug_dpo import hub
 
 def test_resolve_repo_id():
     assert hub.resolve_repo_id(None, "pilot") is None
-    assert hub.resolve_repo_id({"namespace": "me"}, "aya8b_dpo_v0") == "me/eug-dpo-aya8b_dpo_v0"
+    assert hub.resolve_repo_id({"namespace": "me"}, "aya8b_dpo_onpolicy") == "me/eug-dpo-aya8b_dpo_onpolicy"
     assert hub.resolve_repo_id({"namespace": "me", "repo_id": "org/x"}, "r") == "org/x"
 
 

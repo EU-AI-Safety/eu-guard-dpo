@@ -18,7 +18,7 @@ Needs `fasttext-predict` and the lid.176 model (CC BY-SA 3.0, 126 MB):
 
 Usage (takes the same run arguments as eug_dpo.compare, including --subset):
     uv run --with fasttext-predict python -m eug_dpo.langcheck \\
-        --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/eval/test --out results/langcheck/aya8b
+        --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_onpolicy/eval/test --out results/langcheck/aya8b
 Writes <out>.md, <out>.json and <out>_rows.jsonl (one row per response: detected language, probability).
 """
 from __future__ import annotations

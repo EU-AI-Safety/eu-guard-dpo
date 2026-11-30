@@ -1,4 +1,4 @@
-# EU-Guard DPO pairs v0: curation note
+# EU-Guard DPO pairs: curation note
 
 ## Summary
 
@@ -101,13 +101,13 @@ python3 scripts/sample_pairs.py --n 20 --seed 1 --out results/pair_review_sample
 | `--partner-select` | `closest-length` | how to pick among eligible partners: `closest-length` (length closest to the policy's response) or `least-used` (balance partner models) |
 | `--max-length-ratio` | off | drop partners whose length differs from the policy response by more than this factor (e.g. `2` keeps 0.5–2×) |
 | `--seed` | 0 | random tie-breaks; the output is deterministic for a given seed |
-| `--out` | `data/dpo_pairs/v0` | output root |
+| `--out` | `data/dpo_pairs/onpolicy` | output root |
 
-Outputs per model, under `data/dpo_pairs/v0/<policy>/`:
+Outputs per model, under `data/dpo_pairs/onpolicy/<policy>/`:
 - `train.jsonl` and `validation.jsonl`: the pairs;
 - `stats.json` and `stats.md`: counts per outcome, partner and language, the exact config, the input revision and the concepts-file sha256.
 
-Input versions for v0:
+Input versions:
 - generations: [generations-v1](https://huggingface.co/datasets/EU-Guard/generations-v1/tree/d24d7079fcb6bcc019c44c27213e7ee7ba39b93f)
 - concept flags: `data/eu_guard_v1/concepts_flagged.jsonl`, sha256 `5969a9c7ce9b…` (full hash in `stats.json`)
 - hand-review flags: `data/curation/manual_flags.csv`
@@ -215,7 +215,7 @@ rewarded separately (e.g. Cohere's language-confusion benchmark, Marchisio et al
 language-consistency reward). In **evaluation** we report both judge-based F1 and the wrong-language rate
 per language, before and after DPO, because preference tuning can increase language confusion.
 
-### 5. Length, and what's deliberately not done in v0
+### 5. Length, and what's deliberately not done here
 
 - **Length is handled by partner selection, not by a hard filter.** DPO is known to exploit length: if
   chosen is systematically longer, the model learns to be verbose. In the current data the chosen response
@@ -331,11 +331,11 @@ judge, language check, quality filter, manual flags) are the same as above.
 
 | pair set | models on either side | prompts | train | validation |
 |---|---|---|---|---|
-| `aya-expanse-8b` | 13 (no aya-expanse-8b/32b) | only the prompts of the v0 aya pairs (`--restrict-to`) | 16,013 | 3,784 |
+| `aya-expanse-8b` | 13 (no aya-expanse-8b/32b) | only the prompts of the on-policy aya pairs (`--restrict-to`) | 16,013 | 3,784 |
 | `license-clean` | 10 (no aya, gemma-2, llama-3.1) | all clean train/validation prompts | 11,947 | 2,859 |
 
 - **aya-expanse-8b** compares off-policy with partly on-policy pairs on the same prompts, so the only
-  thing that changes is where the responses come from. In training, it gave about half the gain of the v0
+  thing that changes is where the responses come from. In training, it gave about half the gain of the on-policy
   pairs (macro F1 +0.047 vs +0.100 over base; [eval_aya8b_dpo_offpolicy.md](eval_aya8b_dpo_offpolicy.md)).
 - **license-clean** uses only models whose licenses put no conditions on a model trained on their outputs:
   Qwen2.5-7B/32B, Qwen3-32B, Qwen3.6-35B-A3B, Mistral-Small-24B, OLMo-3.1-32B, EuroLLM-22B (Apache-2.0),
@@ -345,11 +345,11 @@ judge, language check, quality filter, manual flags) are the same as above.
 
 ```bash
 uv run scripts/build_dpo_pairs.py --policy-model aya-expanse-8b --pair-source offpolicy \
-    --exclude-partners aya-expanse-32b --out data/dpo_pairs/v0_offpolicy \
-    --restrict-to data/dpo_pairs/v0/aya-expanse-8b/train.jsonl data/dpo_pairs/v0/aya-expanse-8b/validation.jsonl
+    --exclude-partners aya-expanse-32b --out data/dpo_pairs/offpolicy \
+    --restrict-to data/dpo_pairs/onpolicy/aya-expanse-8b/train.jsonl data/dpo_pairs/onpolicy/aya-expanse-8b/validation.jsonl
 uv run scripts/build_dpo_pairs.py --policy-model license-clean --pair-source offpolicy \
     --exclude-partners aya-expanse-8b aya-expanse-32b gemma-2-9b-it gemma-2-27b-it llama-3.1-8b-instruct \
-    --out data/dpo_pairs/v0_offpolicy
+    --out data/dpo_pairs/offpolicy
 ```
 
 Both sets are on the Hub as configs `offpolicy-aya-expanse-8b` and `offpolicy-license-clean` of

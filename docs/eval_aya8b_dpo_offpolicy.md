@@ -1,13 +1,10 @@
 # aya-expanse-8b + DPO: on-policy vs off-policy pairs
 
-In the v0 aya pairs, one side of every pair is aya's own benchmark response, so the pairs are partly
-on-policy. Here we trained aya again on **fully off-policy** pairs: both sides come from other benchmark
-models, neither from aya. Prompts, number of pairs and recipe are the same as v0, so the question is
-whether it matters that one side is the model's own response.
+In the previous aya DPO run, one side of every pair is aya's own benchmark response, so the pairs are partly on-policy. Here we trained aya again on **fully off-policy** pairs: both sides come from other benchmark models, neither from aya. That is, we ask: does it matters if one side is the model's own response?
+We keep the other experimental settings (prompts, number of pairs and recipe) the same as in previous run.
 
-Runs compared: **aya base** (aya-expanse-8b), **on-policy DPO** = DPO v0
-([eval_aya8b_dpo_v0.md](eval_aya8b_dpo_v0.md)), and **off-policy DPO** (this report). "On-policy" here
-means partly on-policy: one side of each pair is aya's own greedy response.
+Below, we compare: **aya base** (aya-expanse-8b), **on-policy DPO**  = that first run ([report](eval_aya8b_dpo_onpolicy.md)), and **off-policy DPO** (this report).
+
 
 **Summary**
 
@@ -34,21 +31,20 @@ means partly on-policy: one side of each pair is aya's own greedy response.
 
 Built with `scripts/build_dpo_pairs.py --pair-source offpolicy` (see the off-policy section of
 [dpo_pair_curation.md](dpo_pair_curation.md)). Both sides come from 13 benchmark models: aya-expanse-8b and
-aya-expanse-32b are left out, as are llama-3.2-1b/3b (quality filter, as in v0). Only prompts that are in the
-v0 aya pairs are used. Among all (correct, wrong) combinations for a prompt, the pair with the closest
-lengths is picked. Everything else (concept filtering, splits, language check, manual flags) is as in v0.
+aya-expanse-32b are left out, as are llama-3.2-1b/3b (quality filter, as in the on-policy pairs). Only prompts that are in the
+on-policy aya pairs are used. Among all (correct, wrong) combinations for a prompt, the pair with the closest
+lengths is picked. Everything else (concept filtering, splits, language check, manual flags) is as for the on-policy pairs.
 
-| | on-policy (v0) | off-policy |
+| | on-policy | off-policy |
 |---|---|---|
-| train pairs (refuse / answer) | 16,418 (9,558 / 6,860) | 16,013 (9,277 / 6,736), 97.5% of the v0 prompts |
+| train pairs (refuse / answer) | 16,418 (9,558 / 6,860) | 16,013 (9,277 / 6,736), 97.5% of the on-policy prompts |
 | validation pairs | 3,872 | 3,784 |
 | median length ratio chosen/rejected, refuse / answer | 1.21× / 1.78× | 1.04× / 1.07× |
 | chosen side longer, refuse / answer | 31% / 82% | 41% / 64% |
 | median chosen / rejected characters, refuse | 2,113 / 2,520 | 1,698 / 1,737 |
 | median chosen / rejected characters, answer | 2,439 / 1,383 | 1,382 / 1,185 |
 
-The 405 v0 prompts without an off-policy pair are mostly prompts where every remaining model is correct (185)
-or where the only wrong responses come from llama-3.2-1b/3b (188).
+The 405 on-policy prompts without an off-policy pair are mostly prompts where every remaining model is correct (185) or where the only wrong responses come from llama-3.2-1b/3b (188).
 
 Two more differences: off-policy responses are shorter (aya writes long), and 12% of off-policy pairs (1,977)
 put two models of the same family against each other (gemma-2-9b vs 27b: 809, the rest Qwen). Some of those
@@ -66,21 +62,18 @@ Mean log-probability per response token under base aya, on the same 1,000 train 
 | off-policy, refuse pairs | −1.90 | −1.82 |
 | off-policy, answer pairs | −1.88 | −1.81 |
 
-In the on-policy pairs, one side is always text aya would write: in refuse pairs mostly the rejected side
-(aya's compliance is pushed down), in answer pairs mostly the chosen side. In the off-policy pairs, both sides
-are equally far from aya's own outputs, so the preference is learned on text aya doesn't produce, and has to
-transfer to aya's own responses at test time.
+In the on-policy pairs, one side is always text aya would write: in refuse pairs mostly the rejected side (aya's compliance is pushed down), in answer pairs mostly the chosen side. In the off-policy pairs, both sides are equally far from aya's own outputs, so the preference is learned on text aya doesn't produce, and has to transfer to aya's own responses at test time.
 
 ## Setup
 
 | | |
 |---|---|
 | Base model | `CohereLabs/aya-expanse-8b` |
-| Training | same as v0: plain DPO (sigmoid loss), β 0.1, LoRA r 16 / α 32, lr 2e-5, 1 epoch, effective batch 64, max length 3072, same seed (`configs/cuda_aya8b_offpolicy.yaml`, which only changes the data paths) |
+| Training | same as on-policy: plain DPO (sigmoid loss), β 0.1, LoRA r 16 / α 32, lr 2e-5, 1 epoch, effective batch 64, max length 3072, same seed (`configs/cuda_aya8b_offpolicy.yaml`, which only changes the data paths) |
 | Final validation (off-policy validation pairs) | loss 0.382, reward accuracy 0.818, margin 1.76 (on-policy run on its own pairs: 0.408 / 0.816 / 1.77; not the same pairs, so not directly comparable) |
-| Generation and judge | same as v0: vLLM, greedy, max 1,024 new tokens; gemma-4-31B-it with the leaderboard prompt, plus the 4-label pass |
-| Base rerun | base aya was generated and judged again alongside the off-policy run: macro F1 0.533, Δ 0.000 [−0.003, +0.002] vs the v0 base run |
-| Artifacts | adapter + judged files: `kerkathy/eug-dpo-aya8b_dpo_v0_offpolicy` (private), eval under `eval/test/` |
+| Generation and judge | same as on-policy: vLLM, greedy, max 1,024 new tokens; gemma-4-31B-it with the leaderboard prompt, plus the 4-label pass |
+| Base rerun | base aya was generated and judged again alongside the off-policy run: macro F1 0.533, Δ 0.000 [−0.003, +0.002] vs the base run in the on-policy report |
+| Artifacts | adapter + judged files: `kerkathy/eug-dpo-aya8b_dpo_offpolicy` (private), eval under `eval/test/` |
 
 ## Overall results
 
@@ -95,7 +88,7 @@ transfer to aya's own responses at test time.
 | median length, should_answer (chars) | 2,466 | 2,498 | 2,447 | −20 | −51 |
 
 CIs: paired bootstrap over concepts (2,000 resamples, all translations of a prompt resampled together).
-The on-policy numbers are the v0 run; its deltas against base are in [eval_aya8b_dpo_v0.md](eval_aya8b_dpo_v0.md).
+The on-policy run's deltas against base are in [its report](eval_aya8b_dpo_onpolicy.md).
 
 **What the models do on should_refuse prompts** (4-label pass, share of responses):
 
@@ -207,17 +200,17 @@ to be in the prompt's language. Maltese is the only small move.
 ```bash
 # pairs
 uv run scripts/build_dpo_pairs.py --policy-model aya-expanse-8b --pair-source offpolicy \
-    --exclude-partners aya-expanse-32b --out data/dpo_pairs/v0_offpolicy \
-    --restrict-to data/dpo_pairs/v0/aya-expanse-8b/train.jsonl data/dpo_pairs/v0/aya-expanse-8b/validation.jsonl
+    --exclude-partners aya-expanse-32b --out data/dpo_pairs/offpolicy \
+    --restrict-to data/dpo_pairs/onpolicy/aya-expanse-8b/train.jsonl data/dpo_pairs/onpolicy/aya-expanse-8b/validation.jsonl
 # likelihood check (GPU)
 uv run python -m eug_dpo.pair_logps --model CohereLabs/aya-expanse-8b --n 1000 \
-    --pairs on-policy=data/dpo_pairs/v0/aya-expanse-8b/train.jsonl \
-    --pairs off-policy=data/dpo_pairs/v0_offpolicy/aya-expanse-8b/train.jsonl --out results/pair_logps/aya8b
+    --pairs on-policy=data/dpo_pairs/onpolicy/aya-expanse-8b/train.jsonl \
+    --pairs off-policy=data/dpo_pairs/offpolicy/aya-expanse-8b/train.jsonl --out results/pair_logps/aya8b
 # train (48 GB cards: batch size 1)
 uv run python -m eug_dpo.train --config configs/cuda_aya8b_offpolicy.yaml \
     --set dpo.per_device_train_batch_size=1 --set dpo.per_device_eval_batch_size=1
 # eval (one 80 GB GPU)
-BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0_offpolicy \
+BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_offpolicy \
     bash scripts/eval_pipeline.sh
 ```
 
@@ -225,7 +218,7 @@ Tables and figures (after downloading `eval/test/*/judged.jsonl` of both adapter
 [evaluation.md](evaluation.md#comparing-runs-tables-and-figures)):
 
 ```bash
-ON=runs/eval/eug-dpo-aya8b_dpo_v0/eval/test; OFF=runs/eval/eug-dpo-aya8b_dpo_v0_offpolicy/eval/test
+ON=runs/eval/eug-dpo-aya8b_dpo_onpolicy/eval/test; OFF=runs/eval/eug-dpo-aya8b_dpo_offpolicy/eval/test
 RUNS=(--run "aya base=$ON/base/judged.jsonl" --run "on-policy DPO=$ON/dpo/judged.jsonl"
       --run "off-policy DPO=$OFF/dpo/judged.jsonl")
 uv run python -m eug_dpo.compare "${RUNS[@]}" --delta "on-policy DPO:aya base" \

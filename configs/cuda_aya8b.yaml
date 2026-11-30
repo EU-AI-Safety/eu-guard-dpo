@@ -1,4 +1,4 @@
-# NVIDIA/CUDA cloud GPUs (Lambda, Runpod): plain DPO + LoRA on aya-expanse-8b, v0 pairs.
+# NVIDIA/CUDA cloud GPUs (Lambda, Runpod): plain DPO + LoRA on aya-expanse-8b, on-policy pairs.
 # Same hyperparameters as configs/lumi_aya8b.yaml. Works on 1 or N GPUs: gradient accumulation is
 # derived from effective_batch_size, so the optimisation is identical either way.
 #   1 GPU : uv run python -m eug_dpo.train --config configs/cuda_aya8b.yaml
@@ -13,8 +13,8 @@ model:
   attn_implementation: sdpa   # flash_attention_2 is faster if flash-attn is installed
 
 data:
-  train: data/dpo_pairs/v0/aya-expanse-8b/train.jsonl
-  validation: data/dpo_pairs/v0/aya-expanse-8b/validation.jsonl
+  train: data/dpo_pairs/onpolicy/aya-expanse-8b/train.jsonl
+  validation: data/dpo_pairs/onpolicy/aya-expanse-8b/validation.jsonl
   drop_over_length: true      # drop pairs > dpo.max_length (aya tokenizer) instead of truncating; counts in run_info.json
   max_train_samples: null
   max_eval_samples: 1000      # keeps periodic eval cheap; full val is ~3.9k pairs
@@ -43,7 +43,7 @@ merge_adapter: true           # merged/ is NOT uploaded (~16 GB); rebuild it fro
 effective_batch_size: 64      # -> gradient_accumulation_steps = 64 / (2 x n_gpus)
 
 dpo:
-  output_dir: runs/aya8b_dpo_v0
+  output_dir: runs/aya8b_dpo_onpolicy
   loss_type: [sigmoid]        # plain DPO
   beta: 0.1
   max_length: 3072            # 2048 drops 1.4% (aya) / 7.3% (llama) of pairs, mostly hi/ga/mt/et/lv; 3072 drops <=5

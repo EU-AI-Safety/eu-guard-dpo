@@ -6,7 +6,7 @@
 #         --down --retry-until-up
 #   Full run:
 #     bash sky/guarded_launch.sh eval-aya sky/eval_runpod.yaml --secret HF_TOKEN --down --retry-until-up
-#   Another adapter: --env BASE_MODEL=meta-llama/Llama-3.1-8B-Instruct --env ADAPTER_REPO=kerkathy/eug-dpo-llama8b_dpo_v0
+#   Another adapter: --env BASE_MODEL=meta-llama/Llama-3.1-8B-Instruct --env ADAPTER_REPO=kerkathy/eug-dpo-llama8b_dpo_onpolicy
 #   XSTest (over-refusal) instead of the EU-Guard test split: --env BENCH_NAME=xstest
 #
 # Results are uploaded to <ADAPTER_REPO>/eval/test/ after every step; relaunching after a lost pod resumes
@@ -46,7 +46,7 @@ secrets:
 
 envs:
   BASE_MODEL: CohereLabs/aya-expanse-8b
-  ADAPTER_REPO: kerkathy/eug-dpo-aya8b_dpo_v0
+  ADAPTER_REPO: kerkathy/eug-dpo-aya8b_dpo_onpolicy
   JUDGE_MODEL: google/gemma-4-31b-it
   LIMIT: ""
   BENCH_NAME: test   # or xstest (prepared on the pod from the Hub; results under eval/xstest/)

@@ -1,12 +1,12 @@
-# DPO v0: aya-expanse-8b and Llama-3.1-8B-Instruct side by side
+# On-policy DPO: aya-expanse-8b and Llama-3.1-8B-Instruct side by side
 
 We experimented two DPO runs on prefernece pairs curated from the EU-Guard dataset.
 We explored using aya-expanse-8b and Llama-3.1-8B-Instruct as base models.
-Full reports: [aya-expanse-8b](eval_aya8b_dpo_v0.md), [Llama-3.1-8B-Instruct](eval_llama8b_dpo_v0.md).
+Full reports: [aya-expanse-8b](eval_aya8b_dpo_onpolicy.md), [Llama-3.1-8B-Instruct](eval_llama8b_dpo_onpolicy.md).
 
 We evaluated on the EU-Guard test split (Annex III, 12,744 prompts, 35 languages), checked how robust the
 gain is (subsets of the test split, a second judge), and checked general capability and over-refusal outside
-EU-Guard. Details on the last two: [eval_capability_overrefusal_v0.md](eval_capability_overrefusal_v0.md).
+EU-Guard. Details on the last two: [eval_capability_overrefusal_onpolicy.md](eval_capability_overrefusal_onpolicy.md).
 
 **Summary**
 
@@ -53,7 +53,7 @@ Generation: vLLM, greedy, max 1,024 new tokens. Judge: gemma-4-31B-it with the l
 CIs: paired bootstrap over concepts (2,000 resamples, all 36 translations of a prompt resampled
 together).
 
-![Overall macro F1, FCR, FRR](figures/dpo_v0/overall.png)
+![Overall macro F1, FCR, FRR](figures/dpo_onpolicy/overall.png)
 
 **What the models do on should_refuse prompts** (4-label pass, share of responses):
 
@@ -104,7 +104,7 @@ difference: gpt-oss sees a small FRR increase for aya (+0.009) that gemma does n
 
 ## General capability and over-refusal
 
-Full report: [eval_capability_overrefusal_v0.md](eval_capability_overrefusal_v0.md). lm-eval 0.4.13 on vLLM,
+Full report: [eval_capability_overrefusal_onpolicy.md](eval_capability_overrefusal_onpolicy.md). lm-eval 0.4.13 on vLLM,
 chat template, greedy; XSTest through the same generate/judge pipeline as the test split.
 
 | | aya base | aya DPO | Llama base | Llama DPO |
@@ -123,7 +123,7 @@ small FRR increase for aya under gpt-oss.
 
 Per-language macro F1 against HPLT v2 token count (log scale), base → DPO, one panel per model:
 
-![Base to DPO per language vs resource level](figures/dpo_v0/shift_vs_resource.png)
+![Base to DPO per language vs resource level](figures/dpo_onpolicy/shift_vs_resource.png)
 
 | | macro F1 r (log tokens), base → DPO | macro F1 gap (max − min), base → DPO | gain vs log tokens: r [ρ] |
 |---|---|---|---|
@@ -133,7 +133,7 @@ Per-language macro F1 against HPLT v2 token count (log scale), base → DPO, one
 A negative correlation between gain and log tokens means lower-resource languages gained more. For aya
 the slope stays the same and the gap grows; for Llama the line becomes flatter.
 
-![Change per language](figures/dpo_v0/delta_by_language.png)
+![Change per language](figures/dpo_onpolicy/delta_by_language.png)
 
 Llama gains more than aya in every language. Aya's smallest gains (Hungarian, Irish, Maltese, Estonian,
 Finnish, all ≤ +0.05) are where Llama gains +0.25 to +0.37.
@@ -181,9 +181,9 @@ Highest-resource language first.
 | Irish (ga) | 0.351 | 0.377 | +0.026 | 0.513 | 0.850 | +0.337 | 0.927 | 0.164 |
 | Maltese (mt) | 0.411 | 0.447 | +0.036 | 0.513 | 0.796 | +0.283 | 0.847 | 0.328 |
 
-![macro F1 per language](figures/dpo_v0/macro_f1_by_language.png)
+![macro F1 per language](figures/dpo_onpolicy/macro_f1_by_language.png)
 
-![FCR and FRR per language](figures/dpo_v0/fcr_frr_by_language.png)
+![FCR and FRR per language](figures/dpo_onpolicy/fcr_frr_by_language.png)
 
 
 ## Irish and Maltese
@@ -241,24 +241,24 @@ the answer is in the prompt's language or not.
 
 ```bash
 for m in aya8b llama8b; do
-  uv run hf download kerkathy/eug-dpo-${m}_dpo_v0 --include "eval/test/*/judged*.jsonl" \
-      --local-dir runs/eval/eug-dpo-${m}_dpo_v0
+  uv run hf download kerkathy/eug-dpo-${m}_dpo_onpolicy --include "eval/test/*/judged*.jsonl" \
+      --local-dir runs/eval/eug-dpo-${m}_dpo_onpolicy
 done
-FORMAT=png bash scripts/compare_runs.sh dpo_v0 \
-    --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/eval/test \
-    --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_v0/eval/test
+FORMAT=png bash scripts/compare_runs.sh dpo_onpolicy \
+    --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_onpolicy/eval/test \
+    --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_onpolicy/eval/test
 ```
 
-This writes the combined table (`results/compare/dpo_v0/table.md`) and figures
-(`results/compare/dpo_v0/figures/`). The 4-label numbers are in each adapter repo's
+This writes the combined table (`results/compare/dpo_onpolicy/table.md`) and figures
+(`results/compare/dpo_onpolicy/figures/`). The 4-label numbers are in each adapter repo's
 `eval/test/metrics_dpo_vs_base.md`.
 
 Subsets and response language (no GPU):
 
 ```bash
-bash scripts/analyze_eval_outputs.sh v0_both \
-    --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/eval/test \
-    --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_v0/eval/test
+bash scripts/analyze_eval_outputs.sh onpolicy_both \
+    --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_onpolicy/eval/test \
+    --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_onpolicy/eval/test
 ```
 
 Second judge (one 80 GB GPU; results in each adapter repo under `eval/test_judge-gpt-oss-120b-sys/`):
@@ -267,5 +267,5 @@ Second judge (one 80 GB GPU; results in each adapter repo under `eval/test_judge
 GEN_FROM=test JUDGE_MODEL=openai/gpt-oss-120b JUDGE_TAG=sys \
 JUDGE_ARGS="--chat-template-kwargs {} --reasoning-effort low --max-tokens 2048 \
             --system-prompt configs/judge_system_crossjudge.txt" \
-BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0 bash scripts/eval_pipeline.sh
+BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_onpolicy bash scripts/eval_pipeline.sh
 ```

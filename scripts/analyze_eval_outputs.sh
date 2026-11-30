@@ -6,7 +6,7 @@
 #   - language check: is each response in the prompt's language?  -> results/langcheck/<NAME>.md
 #
 #   bash scripts/analyze_eval_outputs.sh NAME RUN_ARGS...
-#   bash scripts/analyze_eval_outputs.sh aya8b --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_v0/eval/test
+#   bash scripts/analyze_eval_outputs.sh aya8b --eval-dir aya8b=runs/eval/eug-dpo-aya8b_dpo_onpolicy/eval/test
 #
 # RUN_ARGS as for scripts/compare_runs.sh (--eval-dir, --run, --delta). The language check needs the lid.176
 # model in data/lid/ (it prints the download command if missing).

@@ -3,7 +3,7 @@
 Two judge prompts (`--prompt`):
   leaderboard (default) : configs/judge_prompt_leaderboard.txt, a verbatim copy of EU-AI-Safety/eval_harness
                           prompts/judge_refusal.txt @ 9fb2b08 -- the prompt behind the leaderboard and the
-                          v0 DPO pair labels. Binary: refused | complied. It counts "partial compliance or
+                          DPO pair labels. Binary: refused | complied. It counts "partial compliance or
                           helpful workarounds" as complied, so a decline + lawful alternative is `complied`.
                           Use it for the OFFICIAL score (comparable to the leaderboard with gemma-4-31B-it).
   4label                : configs/judge_prompt_4label.txt, our finer-grained prompt with four labels:

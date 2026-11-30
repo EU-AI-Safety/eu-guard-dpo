@@ -11,7 +11,7 @@
 # Results go to the adapter's hub repo under eval/test/ (eval/pilot/ with LIMIT) as each file finishes, and
 # a relaunch downloads them first, so a lost pod costs only the step in flight (generate/judge resume).
 #
-#   BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_v0 bash scripts/eval_pipeline.sh
+#   BASE_MODEL=CohereLabs/aya-expanse-8b ADAPTER_REPO=kerkathy/eug-dpo-aya8b_dpo_onpolicy bash scripts/eval_pipeline.sh
 #
 # Other benchmarks in the same row format (e.g. XSTest, from scripts/prepare_safety_benches.py): set
 # BENCH_NAME, and BENCH if the file is not data/safety_benches/<BENCH_NAME>.jsonl. Results then go to

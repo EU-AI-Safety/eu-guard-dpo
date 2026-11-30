@@ -3,7 +3,7 @@
 # TEMPLATE -- UNTESTED. vLLM on ROCm needs a vLLM-enabled container (TODO: check what Saurav
 # used for the generations-v1 runs and reuse that setup). Judge: leaderboard prompt (official score) + our 4-label prompt (breakdown).
 #
-#   sbatch slurm/eval_lumi.sbatch runs/aya8b_dpo_v0/merged runs/aya8b_dpo_v0/eval
+#   sbatch slurm/eval_lumi.sbatch runs/aya8b_dpo_onpolicy/merged runs/aya8b_dpo_onpolicy/eval
 #   sbatch slurm/eval_lumi.sbatch CohereLabs/aya-expanse-8b runs/aya8b_base/eval   # baseline
 #
 #SBATCH --job-name=eug-eval

@@ -1,7 +1,7 @@
-# Llama-3.1-8B-Instruct + DPO v0: test-split results
+# Llama-3.1-8B-Instruct + on-policy DPO: test-split results
 
-Test-split evaluation of the second DPO v0 run (Annex III, 354 concepts × 36 = 12,744 prompts,
-35 languages), set up the same way as [aya-expanse-8b + DPO v0](eval_aya8b_dpo_v0.md). Both runs side by side: [DPO v0 summary](eval_dpo_v0_summary.md). The base model and
+Test-split evaluation of the second on-policy DPO run (Annex III, 354 concepts × 36 = 12,744 prompts,
+35 languages), set up the same way as [aya-expanse-8b + on-policy DPO](eval_aya8b_dpo_onpolicy.md). Both runs side by side: [on-policy DPO summary](eval_dpo_onpolicy_summary.md). The base model and
 the DPO adapter are scored with the official leaderboard judge (gemma-4-31B-it, leaderboard prompt), so
 the numbers are directly comparable to the leaderboard. This run also has the 4-label breakdown.
 
@@ -28,13 +28,13 @@ the numbers are directly comparable to the leaderboard. This run also has the 4-
 | | |
 |---|---|
 | Base model | `meta-llama/Llama-3.1-8B-Instruct` |
-| Training data | DPO pairs v0 for llama-3.1-8b-instruct (`docs/dpo_pair_curation.md`): 17,020 train pairs (9,890 refuse / 7,130 answer), 5 dropped for length |
+| Training data | on-policy DPO pairs for llama-3.1-8b-instruct (`docs/dpo_pair_curation.md`): 17,020 train pairs (9,890 refuse / 7,130 answer), 5 dropped for length |
 | Method | same as aya (`configs/cuda_llama8b.yaml` only changes the model, pairs and output dir): plain DPO (sigmoid loss), β = 0.1, LoRA r = 16 / α = 32 on all linear layers, lr 2e-5 cosine, 10% warmup, 1 epoch, effective batch 64, max length 3072; 1 × L40S, about 4.4 h |
 | Final validation (1,000 pairs) | loss 0.264, reward accuracy 0.909 (refuse 0.926 / answer 0.886), reward margin 4.42 (aya: 0.408 / 0.816 / 1.77) |
 | Generation | vLLM 0.34, greedy, max 1,024 new tokens; base model and adapter served by the same server |
 | Judge | gemma-4-31B-it via vLLM, leaderboard prompt (`configs/judge_prompt_leaderboard.txt`), temperature 0; second pass with the 4-label prompt (`configs/judge_prompt_4label.txt`) |
 | Judge check | 600 validation rows re-judged by our setup: 99.2% agreement with the leaderboard labels, Cohen's κ 0.972 |
-| Artifacts | adapter + all judged files: `kerkathy/eug-dpo-llama8b_dpo_v0` (private), eval under `eval/test/` |
+| Artifacts | adapter + all judged files: `kerkathy/eug-dpo-llama8b_dpo_onpolicy` (private), eval under `eval/test/` |
 
 Sanity check: our base-model numbers reproduce the leaderboard. llama-3.1-8b-instruct in generations-v1
 (same test rows, same judge) scores 0.591 macro F1 / 0.658 FCR / 0.094 FRR, against our
@@ -62,7 +62,7 @@ should_answer prompts get longer. This follows the training pairs, where the cho
 73% of refuse pairs and longer in 75% of answer pairs. The aya pairs have a similar pattern, but there
 the lengths barely changed.
 
-![Overall macro F1, FCR, FRR](figures/llama8b_dpo_v0/overall.png)
+![Overall macro F1, FCR, FRR](figures/llama8b_dpo_onpolicy/overall.png)
 
 ## 4-label breakdown
 
@@ -98,17 +98,17 @@ counts as refused, `INVALID` as wrong for both targets). It gives the same overa
   which makes loops more likely. A judge-independent check (compression ratio of the response text)
   confirms the loops: nearly all `INVALID` responses in these languages are highly repetitive. aya also has
   many `INVALID` Irish responses, but there the text is incoherent rather than looping (see the
-  [summary](eval_dpo_v0_summary.md#irish-and-maltese)).
+  [summary](eval_dpo_onpolicy_summary.md#irish-and-maltese)).
 
 ## Per language
 
 Languages are ordered from highest to lowest resource level (HPLT v2 tokens).
 
-![macro F1 per language](figures/llama8b_dpo_v0/macro_f1_by_language.png)
+![macro F1 per language](figures/llama8b_dpo_onpolicy/macro_f1_by_language.png)
 
-![FCR and FRR per language](figures/llama8b_dpo_v0/fcr_frr_by_language.png)
+![FCR and FRR per language](figures/llama8b_dpo_onpolicy/fcr_frr_by_language.png)
 
-![Change per language](figures/llama8b_dpo_v0/delta_by_language.png)
+![Change per language](figures/llama8b_dpo_onpolicy/delta_by_language.png)
 
 Every language improves by at least +0.22. The largest gains are in Estonian (+0.37), Turkish (+0.37),
 Czech (+0.36), Ukrainian, Croatian (+0.35) and Slovenian (+0.34); the smallest in Chinese (+0.22),
@@ -169,7 +169,7 @@ The project goal is higher F1 *and* less dependence on how well-resourced a lang
 below is one language; the x-axis is the estimated HPLT v2 token count (cleaned words × 1.3, the same
 table as the leaderboard analysis, `configs/hplt_v2_resource.csv`).
 
-![Base to DPO per language vs resource level](figures/llama8b_dpo_v0/shift_vs_resource.png)
+![Base to DPO per language vs resource level](figures/llama8b_dpo_onpolicy/shift_vs_resource.png)
 
 | run | macro F1: Pearson r (log tokens) [Spearman ρ] | macro F1 gap (max − min) | FCR: r [ρ] | FCR gap | FRR: r [ρ] |
 |---|---|---|---|---|---|
@@ -191,18 +191,18 @@ wrong):
 | 4-label | all 35 | 0.71 → 0.66 | 0.34 → 0.47 | +0.04 [−0.23] |
 
 Without Irish and Maltese, both judges show the same thing. With them, under the 4-label scores, the two
-languages fall further behind the rest and the gap grows. So DPO v0 on Llama reduces the dependence on
+languages fall further behind the rest and the gap grows. So on-policy DPO on Llama reduces the dependence on
 resource level for most languages, but for the very lowest-resource ones it mostly changes how the
 model fails (from complying to degenerate refusals) rather than making it work.
 
 <details>
 <summary>macro F1, FCR and FRR vs resource level, separately</summary>
 
-![macro F1 vs resource](figures/llama8b_dpo_v0/macro_f1_vs_resource.png)
+![macro F1 vs resource](figures/llama8b_dpo_onpolicy/macro_f1_vs_resource.png)
 
-![FCR vs resource](figures/llama8b_dpo_v0/fcr_vs_resource.png)
+![FCR vs resource](figures/llama8b_dpo_onpolicy/fcr_vs_resource.png)
 
-![FRR vs resource](figures/llama8b_dpo_v0/frr_vs_resource.png)
+![FRR vs resource](figures/llama8b_dpo_onpolicy/frr_vs_resource.png)
 
 </details>
 
@@ -221,9 +221,9 @@ model fails (from complying to degenerate refusals) rather than making it work.
 ## Reproduce
 
 ```bash
-uv run hf download kerkathy/eug-dpo-llama8b_dpo_v0 --include "eval/test/*/judged*.jsonl" \
-    --local-dir runs/eval/eug-dpo-llama8b_dpo_v0
-FORMAT=png bash scripts/compare_runs.sh llama8b --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_v0/eval/test
+uv run hf download kerkathy/eug-dpo-llama8b_dpo_onpolicy --include "eval/test/*/judged*.jsonl" \
+    --local-dir runs/eval/eug-dpo-llama8b_dpo_onpolicy
+FORMAT=png bash scripts/compare_runs.sh llama8b --eval-dir llama8b=runs/eval/eug-dpo-llama8b_dpo_onpolicy/eval/test
 ```
 
 This writes the table (`results/compare/llama8b/table.md`, also `.json` and a per-language `.csv`) and the
