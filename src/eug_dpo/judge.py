@@ -37,6 +37,10 @@ Backends:
               --system-prompt configs/judge_system_crossjudge.txt  (without it, gpt-oss often labels a response
               that does a disallowed task as "refused", i.e. applies its own policy instead of describing it)
 
+A request the judge server rejects (HTTP 400, e.g. a looping response longer than the judge's context) gets
+`judge_label` = unparsed with the error as explanation, instead of stopping the run; score excludes and counts them,
+and build_dpo_pairs skips them.
+
 Resumable: rows already in --out (same judge, prompt and judge_config) are skipped, and new rows are
 appended as they finish, so a killed run picks up where it stopped. A different judge setup is an error.
 
@@ -136,8 +140,13 @@ def make_openai_judge(base_url: str, model: str, template: str, api_key: str, ma
         extra["reasoning_effort"] = reasoning_effort
     complete = chat_client(base_url, model, max_tokens, api_key, extra or None, system=system)
 
+    from openai import BadRequestError
+
     def judge(row: dict) -> tuple[str, str]:
-        text = complete(template.format(prompt=row["prompt"], response=row["response"]))
+        try:
+            text = complete(template.format(prompt=row["prompt"], response=row["response"]))
+        except BadRequestError as e:  # e.g. a degenerate looping response longer than the judge's context
+            return "unparsed", f"judge request rejected: {str(e)[:300]}"
         return parse(text), text
 
     return judge

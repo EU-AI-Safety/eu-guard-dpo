@@ -23,7 +23,8 @@
 # policy's chat template); REP_PENALTY (repetition penalty, default none; 1.05 for Prelude, whose greedy outputs
 # loop otherwise); STAGE (results folder; default full, or pilot with LIMIT); MAX_NEW_TOKENS (1024, as in the aya/llama evals); LIMIT (first N rows, for a pilot);
 # SPLITS ("train validation test"); JUDGE_MODEL (google/gemma-4-31b-it); VLLM_SPEC (pip spec, default vllm);
-# GEN_SERVE_ARGS / JUDGE_SERVE_ARGS (extra `vllm serve` flags); HF_TOKEN (gated models + upload).
+# GEN_SERVE_ARGS / JUDGE_SERVE_ARGS (extra `vllm serve` flags); GEN_WORKERS (256) / JUDGE_WORKERS (64 per judge pass):
+# concurrent requests; HF_TOKEN (gated models + upload).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PATH"
@@ -107,7 +108,7 @@ JUDGE_DL=$!
 rev_serve=(); rev_gen=()
 [ -n "$POLICY_REVISION" ] && rev_serve=(--revision "$POLICY_REVISION") && rev_gen=(--model-revision "$POLICY_REVISION")
 gen_args=(--backend server --base-url "$URL" --model "$POLICY_MODEL" --bench "$BENCH" --splits $SPLITS
-          --max-new-tokens "$MAX_NEW_TOKENS" --workers 128 --out "$OUT/generations.jsonl" ${rev_gen[@]+"${rev_gen[@]}"})
+          --max-new-tokens "$MAX_NEW_TOKENS" --workers "${GEN_WORKERS:-256}" --out "$OUT/generations.jsonl" ${rev_gen[@]+"${rev_gen[@]}"})
 [ -n "$CHAT_KWARGS" ] && gen_args+=(--chat-template-kwargs "$CHAT_KWARGS")
 [ -n "$LIMIT" ] && gen_args+=(--limit "$LIMIT")
 [ -n "$REP_PENALTY" ] && gen_args+=(--repetition-penalty "$REP_PENALTY")
@@ -130,10 +131,12 @@ EOF
 
 # ---- 2. judge ----------------------------------------------------------------------------------
 # shellcheck disable=SC2086
-start_server judge "$JUDGE_MODEL" --max-model-len 8192 --gpu-memory-utilization 0.92 ${JUDGE_SERVE_ARGS:-}
+# 16k context: looping policy responses can be long in the judge's tokens (a 3072-token Prelude loop = 13.9k gemma
+# tokens); anything longer is labelled unparsed by eug_dpo.judge and skipped when building pairs
+start_server judge "$JUDGE_MODEL" --max-model-len 16384 --gpu-memory-utilization 0.92 ${JUDGE_SERVE_ARGS:-}
 judge() {  # judge IN OUT PROMPT
   uv run python -m eug_dpo.judge --backend server --base-url "$URL" --judge-model "$JUDGE_MODEL" \
-      --prompt "$3" --in "$1" --out "$OUT/$2"
+      --prompt "$3" --in "$1" --out "$OUT/$2" --workers "${JUDGE_WORKERS:-64}"
 }
 done_files=()
 if [ -f "$AGREE_IN" ]; then
