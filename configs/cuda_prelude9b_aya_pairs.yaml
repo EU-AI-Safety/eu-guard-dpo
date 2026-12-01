@@ -1,14 +1,14 @@
-# Off-policy DPO: Prelude SFT-Excellent-v0.2 (9B) trained on the v0 pairs built for aya-expanse-8b.
+# Off-policy DPO: Prelude SFT-Excellent-v0.2 (9B) trained on the on-policy pairs built for aya-expanse-8b.
 # Same as cuda_prelude9b_llama_pairs.yaml apart from the pairs and the output dir.
 #   1 GPU (>= 80 GB): uv run python -m eug_dpo.train --config configs/cuda_prelude9b_aya_pairs.yaml
 
 base: cuda_prelude9b_llama_pairs.yaml
 
 data:
-  train: data/dpo_pairs/v0/aya-expanse-8b/train.jsonl
-  validation: data/dpo_pairs/v0/aya-expanse-8b/validation.jsonl
+  train: data/dpo_pairs/onpolicy/aya-expanse-8b/train.jsonl
+  validation: data/dpo_pairs/onpolicy/aya-expanse-8b/validation.jsonl
 
 dpo:
-  output_dir: runs/prelude9b_dpo_v0_aya_pairs
+  output_dir: runs/prelude9b_dpo_aya_pairs
   # at 4096, 2.9% of aya pairs are dropped, almost all Hindi (470 of 546): aya's Hindi answers are
   # long. 6144 would keep most of them (0.7% dropped) at a higher memory/time cost

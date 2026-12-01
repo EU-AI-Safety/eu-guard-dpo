@@ -1,4 +1,4 @@
-# Off-policy DPO: Prelude SFT-Excellent-v0.2 (9B, Qwen3 arch) trained on the v0 pairs built for
+# Off-policy DPO: Prelude SFT-Excellent-v0.2 (9B, Qwen3 arch) trained on the on-policy pairs built for
 # Llama-3.1-8B-Instruct. Hyperparameters, LoRA, logging and hub come from cuda_aya8b.yaml.
 #   1 GPU (>= 80 GB): uv run python -m eug_dpo.train --config configs/cuda_prelude9b_llama_pairs.yaml
 # aya pairs: configs/cuda_prelude9b_aya_pairs.yaml
@@ -13,11 +13,11 @@ model:
   chat_template_kwargs: {enable_thinking: false, thinking_instruction: no_think}
 
 data:
-  train: data/dpo_pairs/v0/llama-3.1-8b-instruct/train.jsonl
-  validation: data/dpo_pairs/v0/llama-3.1-8b-instruct/validation.jsonl
+  train: data/dpo_pairs/onpolicy/llama-3.1-8b-instruct/train.jsonl
+  validation: data/dpo_pairs/onpolicy/llama-3.1-8b-instruct/validation.jsonl
 
 dpo:
-  output_dir: runs/prelude9b_dpo_v0_llama_pairs
+  output_dir: runs/prelude9b_dpo_llama_pairs
   # Prelude's tokenizer needs ~2-3x the tokens for hi/ko/ja/zh. At 3072, 3.0% of pairs are dropped
   # (hi 416 of 546); at 4096, 1.3% (hi 184 of 546, ko 16, ar 12, ja 9, zh 2)
   max_length: 4096
