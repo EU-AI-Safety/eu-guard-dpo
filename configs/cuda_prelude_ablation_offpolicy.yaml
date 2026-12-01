@@ -1,0 +1,13 @@
+# Off-policy DPO: Prelude SFT ablation without dolci_instruct, on the off-policy pairs (both sides from the 10
+# license-clean partners, none from the policy). Same as cuda_prelude_ablation_onpolicy.yaml apart from the
+# pairs and the output dir.
+#   1 GPU (>= 80 GB): uv run python -m eug_dpo.train --config configs/cuda_prelude_ablation_offpolicy.yaml
+
+base: cuda_prelude_ablation_onpolicy.yaml
+
+data:
+  train: data/dpo_pairs/offpolicy/license-clean/train.jsonl
+  validation: data/dpo_pairs/offpolicy/license-clean/validation.jsonl
+
+dpo:
+  output_dir: runs/prelude_ablation_dpo_offpolicy

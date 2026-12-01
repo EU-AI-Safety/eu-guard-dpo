@@ -1,0 +1,20 @@
+# On-policy DPO: Prelude SFT ablation without dolci_instruct (Neonkraft/sft-ablation-run3-no-instruct =
+# openeurollm/prelude-sft-ablation-minus-dolci-instruct), on its own pairs: one side is the policy's response,
+# the other from the 10 license-clean partners. Recipe from cuda_prelude9b_llama_pairs.yaml (thinking off,
+# max_length 4096, batch 1, eff. batch 64, beta 0.1, lr 2e-5, LoRA r 16, 1 epoch).
+#   1 GPU (>= 80 GB): uv run python -m eug_dpo.train --config configs/cuda_prelude_ablation_onpolicy.yaml
+# off-policy run: configs/cuda_prelude_ablation_offpolicy.yaml (only data and output dir differ)
+
+base: cuda_prelude9b_llama_pairs.yaml
+
+model:
+  # same repo and revision as the policy generations
+  name_or_path: Neonkraft/sft-ablation-run3-no-instruct
+  revision: 8eaa817f59f720b17b2d76d0610bdc898bf2bc2e
+
+data:
+  train: data/dpo_pairs/onpolicy/prelude-sft-ablation-minus-dolci-instruct/train.jsonl
+  validation: data/dpo_pairs/onpolicy/prelude-sft-ablation-minus-dolci-instruct/validation.jsonl
+
+dpo:
+  output_dir: runs/prelude_ablation_dpo_onpolicy
