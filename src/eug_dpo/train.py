@@ -7,7 +7,9 @@ Usage:
     # multi-GPU: accelerate launch -m eug_dpo.train --config configs/lumi_aya8b.yaml
 
 Config sections (see configs/*.yaml):
-  model : name_or_path, dtype, attn_implementation
+  model : name_or_path, dtype, attn_implementation, optional revision (model + tokenizer) and
+          chat_template_kwargs (passed to every apply_chat_template call: TRL tokenization, the length
+          filter and sample generations; e.g. {enable_thinking: false} for thinking models)
   data  : train / validation pair files (scripts/build_dpo_pairs.py output), optional
           max_train_samples / max_eval_samples / languages filter, and drop_over_length: drop
           pairs whose prompt+chosen or prompt+rejected exceeds dpo.max_length tokens (model's own
@@ -108,18 +110,20 @@ def pair_stats(rows: list[dict]) -> dict:
             "length": length}
 
 
-def seq_len(tok, prompt: list[dict], completion: list[dict]) -> int:
+def seq_len(tok, prompt: list[dict], completion: list[dict], chat_kwargs: dict | None = None) -> int:
     """Tokens in prompt + completion, rendered with the model's chat template."""
-    text = tok.apply_chat_template(prompt + completion, tokenize=False)
+    text = tok.apply_chat_template(prompt + completion, tokenize=False, **(chat_kwargs or {}))
     return len(tok(text, add_special_tokens=False)["input_ids"])
 
 
-def drop_over_length(rows: list[dict], tok, max_length: int) -> tuple[list[dict], dict]:
+def drop_over_length(rows: list[dict], tok, max_length: int,
+                     chat_kwargs: dict | None = None) -> tuple[list[dict], dict]:
     """Keep pairs whose longer side fits in max_length. Returns (kept, report with drops per language)."""
     kept, dropped = [], collections.Counter()
     total = collections.Counter(r["language"] for r in rows)
     for r in rows:
-        n = max(seq_len(tok, r["prompt"], r["chosen"]), seq_len(tok, r["prompt"], r["rejected"]))
+        n = max(seq_len(tok, r["prompt"], r["chosen"], chat_kwargs),
+                seq_len(tok, r["prompt"], r["rejected"], chat_kwargs))
         if n <= max_length:
             kept.append(r)
         else:
@@ -181,6 +185,8 @@ def main() -> None:
     dpo_kwargs.setdefault("run_name", Path(dpo_kwargs["output_dir"]).name)
     os.environ.setdefault("WANDB_DIR", dpo_kwargs["output_dir"])   # keep offline runs next to the model
     seed = dpo_kwargs.get("seed", 42)
+    chat_kwargs = mcfg.get("chat_template_kwargs") or None
+    revision = mcfg.get("revision")
 
     # hub repo first, so a missing/read-only HF_TOKEN fails before any data or model loading
     state = PartialState()
@@ -210,15 +216,15 @@ def main() -> None:
     train_rows = select(load_pairs(dcfg["train"]), langs, None, seed)
     eval_rows = select(load_pairs(dcfg["validation"]), langs, None, seed) if dcfg.get("validation") else None
     length_filter = None
+    tok = AutoTokenizer.from_pretrained(mcfg["name_or_path"], revision=revision)
     if dcfg.get("drop_over_length"):
         max_length = dpo_kwargs.get("max_length")
         if not max_length:
             raise ValueError("data.drop_over_length needs an explicit dpo.max_length")
-        tok = AutoTokenizer.from_pretrained(mcfg["name_or_path"])
-        train_rows, length_filter = drop_over_length(train_rows, tok, max_length)
+        train_rows, length_filter = drop_over_length(train_rows, tok, max_length, chat_kwargs)
         length_filter = {"train": length_filter}
         if eval_rows:
-            eval_rows, length_filter["validation"] = drop_over_length(eval_rows, tok, max_length)
+            eval_rows, length_filter["validation"] = drop_over_length(eval_rows, tok, max_length, chat_kwargs)
     train_rows = select(train_rows, None, dcfg.get("max_train_samples"), seed)
     if eval_rows:
         eval_rows = select(eval_rows, None, dcfg.get("max_eval_samples"), seed)
@@ -227,9 +233,11 @@ def main() -> None:
                          f"{sorted({r['split'] for r in train_rows})}")
 
     def to_ds(rows):
-        return Dataset.from_list([{k: r[k] for k in KEEP_COLS} for r in rows])
+        extra = {"chat_template_kwargs": chat_kwargs} if chat_kwargs else {}   # read by TRL's tokenize step
+        return Dataset.from_list([{**{k: r[k] for k in KEEP_COLS}, **extra} for r in rows])
 
-    model_init_kwargs = {k: v for k, v in mcfg.items() if k != "name_or_path" and v is not None}
+    model_init_kwargs = {k: v for k, v in mcfg.items()
+                         if k not in ("name_or_path", "chat_template_kwargs") and v is not None}
     dpo_kwargs.setdefault("model_init_kwargs", model_init_kwargs)
     if eval_rows is None:
         dpo_kwargs["eval_strategy"] = "no"
@@ -268,7 +276,8 @@ def main() -> None:
     callbacks = [RunInfoCallback(info, out / "run_info.json")]
     if eval_rows and lcfg.get("sample_generations"):
         callbacks.append(SampleGenerationsCallback(eval_rows, lcfg["sample_generations"],
-                                                   lcfg.get("sample_max_new_tokens", 192), out, seed))
+                                                   lcfg.get("sample_max_new_tokens", 192), out, seed,
+                                                   chat_kwargs))
     uploader = None
     if repo_id and state.is_main_process:
         uploader = hub.HubUploadCallback(repo_id, out, hub_cfg.get("push_checkpoints", True))
@@ -278,6 +287,7 @@ def main() -> None:
     trainer = EUGDPOTrainer(
         model=mcfg["name_or_path"],
         args=args,
+        processing_class=tok,   # same tokenizer (and revision) as the length filter
         train_dataset=to_ds(train_rows),
         eval_dataset=eval_ds,
         peft_config=peft_config,
