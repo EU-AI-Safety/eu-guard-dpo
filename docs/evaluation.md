@@ -261,6 +261,16 @@ relaunch skips finished tasks. `summary.md` has base vs DPO with an approximate 
 standard errors (unpaired, so conservative). `BACKEND=hf` runs the same thing on a Mac or CPU with a small
 model, as a smoke test.
 
+Prelude needs three extra settings, the same ones as in `eval_pipeline.sh`. vLLM can't serve a LoRA adapter on
+Prelude's vocabulary, so `MERGE_ADAPTER=1` merges the adapter into the base first. `BASE_REVISION` pins the base.
+`CHAT_KWARGS` is passed to lm-eval as `chat_template_args` and turns thinking off, as in the test-split eval.
+
+```bash
+MERGE_ADAPTER=1 BASE_MODEL=Neonkraft/sft-ablation-run3-no-instruct BASE_REVISION=8eaa817f59f720b17b2d76d0610bdc898bf2bc2e \
+CHAT_KWARGS='{"enable_thinking": false, "thinking_instruction": "no_think"}' \
+ADAPTER_REPO=kerkathy/eug-dpo-prelude_ablation_dpo_onpolicy bash scripts/eval_capability.sh
+```
+
 ## Running the steps by hand
 
 `generate` and `judge` resume from a partial output file and record their settings (`gen_config`,
