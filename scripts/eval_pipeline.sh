@@ -142,7 +142,8 @@ limit_args=(); [ -n "$LIMIT" ] && limit_args=(--limit "$LIMIT")
 
 # ---- 1. generate -------------------------------------------------------------------------------
 # fetch the judge weights (~62 GB) while generation runs, instead of with the GPU idle afterwards
-uv run --quiet hf download "$JUDGE_MODEL" >/dev/null 2>&1 &
+# (skip alternate weight copies vLLM never reads: gpt-oss ships original/ and metal/, ~47 GB extra)
+uv run --quiet hf download "$JUDGE_MODEL" --exclude "original/*" "metal/*" >/dev/null 2>&1 &
 JUDGE_DL=$!
 if [ -n "$GEN_FROM" ]; then  # judge only: generations from an earlier run of this script
   for who in base dpo; do
