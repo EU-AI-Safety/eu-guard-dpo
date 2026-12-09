@@ -16,9 +16,11 @@ Usage (see docs/dpo_pair_curation.md for the full rationale):
     uv run scripts/build_dpo_pairs.py --policy-model aya-expanse-8b
     uv run scripts/build_dpo_pairs.py --policy-model llama-3.1-8b-instruct --k 2 --out data/dpo_pairs/onpolicy_k2
     # a policy outside the 17 benchmark models: its own judged generations (scripts/policy_gen_pipeline.sh);
-    # partners are then all 17 benchmark models (minus the --exclude-* options)
+    # partners are then all 17 benchmark models minus the --exclude-* options; exclude the non-license-clean
+    # ones (aya, gemma-2, llama-3.1), as for every set on the Hub
     uv run scripts/build_dpo_pairs.py --policy-model prelude-9b-sft-excellent-v0.2 \
-        --policy-file data/policy_gens/prelude-9b-sft-excellent-v0.2/judged.jsonl
+        --policy-file data/policy_gens/prelude-9b-sft-excellent-v0.2/judged.jsonl \
+        --exclude-partners aya-expanse-8b aya-expanse-32b gemma-2-9b-it gemma-2-27b-it llama-3.1-8b-instruct
     # fully off-policy pairs for aya, on the same prompts as its on-policy pairs, without any aya model
     uv run scripts/build_dpo_pairs.py --policy-model aya-expanse-8b --pair-source offpolicy \
         --exclude-partners aya-expanse-32b --out data/dpo_pairs/offpolicy \
@@ -28,6 +30,7 @@ Usage (see docs/dpo_pair_curation.md for the full rationale):
     uv run scripts/build_dpo_pairs.py --policy-model license-clean --pair-source offpolicy \
         --exclude-partners aya-expanse-8b aya-expanse-32b gemma-2-9b-it gemma-2-27b-it llama-3.1-8b-instruct \
         --out data/dpo_pairs/offpolicy
+    mv data/dpo_pairs/offpolicy/license-clean data/dpo_pairs/offpolicy/all-prompts   # Hub layout
 
 Inputs : data/generations_v1/annex_iii/<model>.parquet  (scripts/download_generations.py)
          [--policy-file judged.jsonl                   (eug_dpo.generate + eug_dpo.judge, leaderboard prompt)]

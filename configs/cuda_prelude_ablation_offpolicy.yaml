@@ -6,8 +6,8 @@
 base: cuda_prelude_ablation_onpolicy.yaml
 
 data:
-  train: data/dpo_pairs/offpolicy/license-clean/train.jsonl
-  validation: data/dpo_pairs/offpolicy/license-clean/validation.jsonl
+  train: data/dpo_pairs/offpolicy/all-prompts/train.jsonl
+  validation: data/dpo_pairs/offpolicy/all-prompts/validation.jsonl
 
 dpo:
   output_dir: runs/prelude_ablation_dpo_offpolicy

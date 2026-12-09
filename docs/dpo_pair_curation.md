@@ -350,10 +350,14 @@ uv run scripts/build_dpo_pairs.py --policy-model aya-expanse-8b --pair-source of
 uv run scripts/build_dpo_pairs.py --policy-model license-clean --pair-source offpolicy \
     --exclude-partners aya-expanse-8b aya-expanse-32b gemma-2-9b-it gemma-2-27b-it llama-3.1-8b-instruct \
     --out data/dpo_pairs/offpolicy
+mv data/dpo_pairs/offpolicy/license-clean data/dpo_pairs/offpolicy/all-prompts
 ```
 
-Both sets are on the Hub as configs `offpolicy-aya-expanse-8b` and `offpolicy-license-clean` of
-[eu-guard-dpo-pairs](https://huggingface.co/datasets/EU-Guard/eu-guard-dpo-pairs).
+The license-clean set is on the Hub as config `offpolicy` (`offpolicy/all-prompts/`) of
+[eu-guard-dpo-pairs](https://huggingface.co/datasets/EU-Guard/eu-guard-dpo-pairs), which holds only
+license-clean sets. The aya set is not license-clean; it is kept, with the other earlier sets, as config
+`offpolicy-aya-expanse-8b` of the private
+[eu-guard-dpo-pairs-legacy](https://huggingface.co/datasets/EU-Guard/eu-guard-dpo-pairs-legacy).
 
 ## Known limitations and open questions
 
